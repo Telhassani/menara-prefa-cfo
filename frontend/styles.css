@@ -1,0 +1,126 @@
+/* Menara Préfa Global — Cockpit Exécutif DAF (Thèmes Clair Éditorial & Sombre Haute Précision) */
+html[data-theme="light"] {
+  --background: #f4f6f9;
+  --content: #f4f6f9;
+  --card: #ffffff;
+  --sidebar: #f8fafc;
+  --card-border: #e2e8f0;
+  --border: #cbd5e1;
+  --foreground: #0f172a;
+  --muted-foreground: #475569;
+  --primary: #0f3d5e;
+  --primary-foreground: #ffffff;
+  --secondary: #e2e8f0;
+  --secondary-foreground: #0f172a;
+  --accent: #0ea5e9;
+  --success: #059669;
+  --warning: #d97706;
+  --error: #dc2626;
+  --chart-1: #0f3d5e;
+  --chart-2: #0d9488;
+  --chart-3: #d97706;
+  --chart-4: #6366f1;
+  --chart-5: #e11d48;
+  --chart-6: #475569;
+}
+
+html[data-theme="dark"] {
+  --background: #0b1220;
+  --content: #0b1220;
+  --card: #131d31;
+  --sidebar: #0f172a;
+  --card-border: #1e293b;
+  --border: #293548;
+  --foreground: #f1f5f9;
+  --muted-foreground: #94a3b8;
+  --primary: #38bdf8;
+  --primary-foreground: #082f49;
+  --secondary: #1e293b;
+  --secondary-foreground: #f1f5f9;
+  --accent: #2dd4bf;
+  --success: #34d399;
+  --warning: #fbbf24;
+  --error: #f87171;
+  --chart-1: #38bdf8;
+  --chart-2: #2dd4bf;
+  --chart-3: #fbbf24;
+  --chart-4: #818cf8;
+  --chart-5: #fb7185;
+  --chart-6: #94a3b8;
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  overflow-x: clip;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  background-color: var(--background);
+  color: var(--foreground);
+}
+
+.tabular { font-variant-numeric: tabular-nums; }
+.surface-elevated {
+  background-color: var(--card);
+  border: 1px solid var(--card-border);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent);
+}
+.surface-active-ring {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 1px var(--primary), 0 4px 12px color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.tint-primary { background-color: color-mix(in srgb, var(--primary) 12%, transparent); color: var(--primary); border-color: color-mix(in srgb, var(--primary) 32%, transparent); }
+.tint-success { background-color: color-mix(in srgb, var(--success) 12%, transparent); color: var(--success); border-color: color-mix(in srgb, var(--success) 32%, transparent); }
+.tint-warning { background-color: color-mix(in srgb, var(--warning) 14%, transparent); color: var(--warning); border-color: color-mix(in srgb, var(--warning) 34%, transparent); }
+.tint-error   { background-color: color-mix(in srgb, var(--error) 12%, transparent);   color: var(--error);   border-color: color-mix(in srgb, var(--error) 32%, transparent); }
+.cell-input-bg { background-color: color-mix(in srgb, var(--primary) 7%, var(--card)); color: var(--primary); }
+.cell-recu-bg  { background-color: color-mix(in srgb, var(--success) 9%, var(--card)); color: var(--success); }
+.row-subtotal  { background-color: color-mix(in srgb, var(--muted-foreground) 7%, var(--card)); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); font-weight: 600; }
+.row-total     { background-color: color-mix(in srgb, var(--primary) 7%, var(--card)); border-top: 1.5px solid var(--foreground); border-bottom: 3px double var(--foreground); font-weight: 700; }
+.row-section   { background-color: color-mix(in srgb, var(--background) 85%, var(--card)); color: var(--muted-foreground); font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+
+.fin-table th, .fin-table td { border-right: 1px solid var(--card-border); }
+.fin-table th:last-child, .fin-table td:last-child { border-right: none; }
+.fin-table td.sticky-col, .fin-table th.sticky-col {
+  position: sticky;
+  left: 0;
+  z-index: 5;
+  border-right: 1px solid var(--border);
+}
+.fin-table thead th.sticky-col { z-index: 12; }
+.fin-cell-btn { cursor: pointer; transition: background-color 0.12s ease; }
+.fin-cell-btn:hover { background-color: color-mix(in srgb, var(--primary) 10%, transparent); }
+
+.fin-num-input {
+  width: 100%;
+  min-width: 72px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  background: transparent;
+  color: var(--primary);
+  border: 1px solid transparent;
+  border-radius: 6px;
+  padding: 3px 6px;
+  outline: none;
+  transition: border-color 0.12s ease, background-color 0.12s ease;
+}
+.fin-num-input:hover { border-color: color-mix(in srgb, var(--primary) 42%, transparent); }
+.fin-num-input:focus { border-color: var(--primary); background: var(--card); }
+.fin-num-input-recu { color: var(--success); }
+.fin-num-input-recu:hover { border-color: color-mix(in srgb, var(--success) 45%, transparent); }
+.fin-num-input-recu:focus { border-color: var(--success); background: var(--card); }
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+.drawer-enter { animation: slideInRight 0.18s ease-out; }
+@keyframes slideInRight { from { transform: translateX(18px); opacity: 0; } to { transform: translateX(0); opacity: 1; } }
+.toast-enter { animation: fadeUp 0.16s ease-out; }
+@keyframes fadeUp { from { transform: translateY(8px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+input[type="range"].studio-range { accent-color: var(--primary); cursor: pointer; }
+.year-pill-focus {
+  background-color: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--primary);
+  border-color: var(--primary);
+}
