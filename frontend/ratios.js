@@ -1,22 +1,31 @@
 /**
- * Module Ratios par Catégorie, Studio Comparateur & Tiroir d'Interprétation DAF
- * Menara Préfa Global — CGNC v2
+ * Module Ratios par Catégorie (10/10 symétrique), Studio Comparateur & Tiroir d'Interprétation DAF
+ * Menara Préfa Global — CGNC v2 · UI v2
  */
+import { niceTicks } from './charts.js?v=2';
 
 export const YEARS = [2024, 2025, 2026, 2027, 2028];
 export const RATIO_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
+const MINUS = '−';
+
+const ICO_SEARCH = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`;
+const ICO_CLOSE = `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`;
+const ICO_INFO = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><circle cx="12" cy="8.5" r="0.5" fill="currentColor"/></svg>`;
+const ICO_ARROW_R = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`;
+const ICO_ARROW_L = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5m6 6-6-6 6-6"/></svg>`;
+const ICO_DOWN = `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`;
 
 export const RATIO_CATEGORIES = [
-  { id: 'marges',      label: 'Activité & Marges',               short: 'Marges',      desc: 'Formation de la marge industrielle préfabriqué béton' },
-  { id: 'rentabilite', label: 'Rentabilité Financière',          short: 'Rentabilité', desc: 'Création de valeur Menara Holding & capital engagé' },
-  { id: 'bfr',         label: 'Rotation & Cycle BFR',            short: 'Cycle BFR',   desc: 'Pilotage du cash opérationnel & conformité Loi 69-21' },
-  { id: 'liquidite',   label: 'Liquidité & Covenants AWB / BCP', short: 'Liquidité',   desc: 'Surveillance structure financière & clauses bancaires' },
+  { id: 'marges',      col: 'left',  label: 'Activité & Marges',               short: 'Activité',    desc: 'Formation de la marge industrielle préfabriqué béton' },
+  { id: 'rentabilite', col: 'left',  label: 'Rentabilité Financière',          short: 'Rentabilité', desc: 'Création de valeur Menara Holding & capital engagé' },
+  { id: 'bfr',         col: 'right', label: 'Rotation & Cycle BFR',            short: 'Cycle BFR',   desc: 'Pilotage du cash opérationnel & conformité Loi 69-21' },
+  { id: 'liquidite',   col: 'right', label: 'Liquidité & Covenants AWB / BCP', short: 'Liquidité',   desc: 'Surveillance structure financière & clauses bancaires' },
 ];
 
 export const RATIO_PACKS = [
-  { id: 'rentabilite', label: 'Pack Rentabilité', keys: ['margeEBE', 'margeNette', 'roe', 'roce'] },
-  { id: 'bfr',         label: 'Pack BFR',         keys: ['dso', 'dio', 'dpo', 'ccc'] },
-  { id: 'bancaire',    label: 'Pack Bancaire',    keys: ['levier', 'gearing', 'couvInt', 'liqGen'] },
+  { id: 'rentabilite', label: 'Rentabilité', keys: ['margeEBE', 'margeNette', 'roe', 'roce'] },
+  { id: 'bfr',         label: 'BFR',         keys: ['dso', 'dio', 'dpo', 'ccc'] },
+  { id: 'bancaire',    label: 'Bancaire',    keys: ['levier', 'gearing', 'couvInt', 'liqGen'] },
 ];
 
 export const RATIO_META = {
@@ -267,18 +276,23 @@ export const ALL_RATIO_KEYS = Object.keys(RATIO_META);
 export function fmtRatioVal(key, v, fmtPct) {
   const u = RATIO_META[key].unit;
   if (u === '%') return fmtPct(v);
-  if (u === 'j') return `${Math.round(v)} j`;
-  return `${Number(v).toFixed(2).replace('.', ',')}×`;
+  if (u === 'j') return `${v < -0.4 ? MINUS : ''}${Math.round(Math.abs(v))} j`;
+  return `${v < -0.001 ? MINUS : ''}${Math.abs(Number(v)).toFixed(2).replace('.', ',')}×`;
 }
 
-export function fmtRatioDelta(key, curr, prev) {
+export function fmtRatioDeltaInfo(key, curr, prev) {
   const d = curr - prev;
   const u = RATIO_META[key].unit;
-  const sign = d >= 0 ? '+' : '−';
-  const abs = Math.abs(d);
-  if (u === '%') return `${sign}${abs.toFixed(1).replace('.', ',')} pt`;
-  if (u === 'j') return `${sign}${Math.round(abs)} j`;
-  return `${sign}${abs.toFixed(2).replace('.', ',')}×`;
+  if (u === 'j') {
+    if (Math.abs(d) < 0.5) return { text: '0 j', tone: 'neutral' };
+    return { text: `${d > 0 ? '+' : MINUS}${Math.round(Math.abs(d))} j`, tone: isDeltaFavorable(key, curr, prev) ? 'pos' : 'warn' };
+  }
+  if (u === '×') {
+    if (Math.abs(d) < 0.01) return { text: '0,00×', tone: 'neutral' };
+    return { text: `${d > 0 ? '+' : MINUS}${Math.abs(d).toFixed(2).replace('.', ',')}×`, tone: isDeltaFavorable(key, curr, prev) ? 'pos' : 'warn' };
+  }
+  if (Math.abs(d) < 0.05) return { text: '0,0 pt', tone: 'neutral' };
+  return { text: `${d > 0 ? '+' : MINUS}${Math.abs(d).toFixed(1).replace('.', ',')} pt`, tone: isDeltaFavorable(key, curr, prev) ? 'pos' : 'warn' };
 }
 
 export function isDeltaFavorable(key, curr, prev) {
@@ -293,14 +307,18 @@ export function getRatioStatus(key, v) {
   return { label: 'Vigilance', cls: 'tint-warning' };
 }
 
+function deltaColor(tone) {
+  if (tone === 'pos') return 'var(--success)';
+  if (tone === 'warn') return 'var(--warning)';
+  return 'var(--subtle-foreground)';
+}
+
 function renderRatioTrajectorySVG(key, model, selectedYear, fmtPct, escAttr) {
   const m = RATIO_META[key];
   const vals = YEARS.map(yr => model[String(yr)].ratios[key]);
-  const allV = [...vals, m.targetNum];
-  const rawMin = Math.min(...allV), rawMax = Math.max(...allV);
-  const pad = Math.max(1, (rawMax - rawMin) * 0.28);
-  const minV = rawMin - pad, maxV = rawMax + pad;
-  const W = 460, H = 152, pL = 38, pR = 26, pT = 22, pB = 26;
+  const ticks = niceTicks(Math.min(...vals, m.targetNum) - 1.5, Math.max(...vals, m.targetNum) + 2, 3);
+  const minV = ticks[0], maxV = ticks[ticks.length - 1];
+  const W = 460, H = 152, pL = 42, pR = 26, pT = 22, pB = 26;
   const cW = W - pL - pR, cH = H - pT - pB;
   const xAt = i => pL + (i / (YEARS.length - 1)) * cW;
   const yAt = v => pT + cH - ((v - minV) / Math.max(0.001, maxV - minV)) * cH;
@@ -311,18 +329,18 @@ function renderRatioTrajectorySVG(key, model, selectedYear, fmtPct, escAttr) {
 
   return `
     <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" role="img" aria-label="Trajectoire ${escAttr(m.label)}">
-      <line x1="${pL}" y1="${pT + cH}" x2="${W - pR}" y2="${pT + cH}" stroke="var(--card-border)" stroke-width="1"/>
+      ${ticks.map(t => `<line x1="${pL}" y1="${yAt(t).toFixed(1)}" x2="${W - pR}" y2="${yAt(t).toFixed(1)}" stroke="var(--grid-line)" stroke-dasharray="3 3"/><text x="${pL - 6}" y="${(yAt(t) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--subtle-foreground)">${t < 0 ? MINUS : ''}${Math.abs(t)}</text>`).join('')}
       <line x1="${pL}" y1="${yTgt.toFixed(1)}" x2="${W - pR}" y2="${yTgt.toFixed(1)}" stroke="var(--success)" stroke-width="1.4" stroke-dasharray="5 4"/>
       <text x="${W - pR}" y="${Math.max(12, yTgt - 5).toFixed(1)}" text-anchor="end" font-size="11" font-weight="600" fill="var(--success)">Cible ${m.target}</text>
-      <polygon points="${areaPts}" fill="var(--chart-1)" opacity="0.13"/>
-      <polyline points="${pts}" fill="none" stroke="var(--chart-1)" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+      <polygon points="${areaPts}" fill="var(--chart-1)" opacity="0.11"/>
+      <polyline points="${pts}" fill="none" stroke="var(--chart-1)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
       ${vals.map((v, i) => {
         const x = xAt(i), yy = yAt(v);
         const active = YEARS[i] === selectedYear;
         return `
-          <circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="${active ? 5 : 3.5}" fill="${active ? 'var(--primary)' : 'var(--card)'}" stroke="var(--chart-1)" stroke-width="2.2"/>
+          <circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="${active ? 5 : 3.4}" fill="${active ? 'var(--primary)' : 'var(--card)'}" stroke="var(--chart-1)" stroke-width="2"/>
           <text x="${x.toFixed(1)}" y="${Math.max(12, yy - 9).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="${active ? '700' : '600'}" fill="var(--foreground)">${fmtRatioVal(key, v, fmtPct)}</text>
-          <text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" font-weight="${active ? '700' : '500'}" fill="${active ? 'var(--primary)' : 'var(--muted-foreground)'}">${YEARS[i]}${YEARS[i] <= 2025 ? 'R' : 'P'}</text>`;
+          <text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" font-size="11" font-weight="${active ? '700' : '500'}" fill="${active ? 'var(--primary)' : 'var(--subtle-foreground)'}">${YEARS[i]}${YEARS[i] <= 2025 ? 'R' : 'P'}</text>`;
       }).join('')}
     </svg>`;
 }
@@ -339,63 +357,63 @@ export function renderRatioDetailDrawerContent(ui, fmtMoney, fmtPct, escAttr) {
   const rY = model[String(y)].ratios, pR = model[String(prevYr)].ratios;
   const v = rY[key], pv = pR[key];
   const st = getRatioStatus(key, v);
-  const fav = isDeltaFavorable(key, v, pv);
+  const dt = y === 2024 ? { text: 'Exercice base 2024R', tone: 'neutral' } : fmtRatioDeltaInfo(key, v, pv);
   const isSelected = ui.ratioSelected.includes(key);
 
   document.getElementById('ratioDetailHeader').innerHTML = `
     <div class="min-w-0">
-      <span class="inline-block px-2 py-0.5 rounded-full border text-xs font-semibold tint-primary mb-1.5">${cat ? cat.label : ''}</span>
+      <span class="inline-flex px-2 py-0.5 rounded-full border text-xs font-semibold tint-primary mb-1.5">${cat ? cat.label : ''}</span>
       <h2 class="text-base font-bold leading-snug">${m.label}</h2>
-      <p class="text-xs text-[var(--muted-foreground)] mt-0.5">${cat ? cat.desc : ''}</p>
+      <p class="text-xs mt-0.5" style="color:var(--muted-foreground);">${cat ? cat.desc : ''}</p>
     </div>
-    <button onclick="appActions.closeRatioDetail()" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:border-[var(--foreground)] text-xs font-semibold shrink-0" aria-label="Fermer la fiche ratio">✕</button>`;
+    <button onclick="appActions.closeRatioDetail()" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] flex items-center justify-center shrink-0" aria-label="Fermer la fiche ratio">${ICO_CLOSE}</button>`;
 
   document.getElementById('ratioDetailBody').innerHTML = `
-    <div class="surface-elevated rounded-xl p-3.5 flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-baseline gap-3">
-        <span class="text-2xl font-bold font-mono tabular">${fmtRatioVal(key, v, fmtPct)}</span>
-        <span class="text-xs font-mono font-semibold ${fav ? 'text-[var(--success)]' : 'text-[var(--warning)]'}">${y === 2024 ? 'Exercice base 2024R' : `${fmtRatioDelta(key, v, pv)} vs ${prevYr}${prevYr <= 2025 ? 'R' : 'P'}`}</span>
+    <div class="surface-subtle rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <div class="text-[26px] font-bold font-mono tabular leading-none">${fmtRatioVal(key, v, fmtPct)}</div>
+        <div class="text-xs font-mono font-semibold mt-1.5" style="color:${deltaColor(dt.tone)};">${dt.text}${y === 2024 ? '' : ` vs ${prevYr}${prevYr <= 2025 ? 'R' : 'P'}`}</div>
       </div>
       <span class="px-2.5 py-1 rounded-full border text-xs font-semibold ${st.cls}">${st.label} · Cible ${m.target}</span>
     </div>
 
-    <div class="surface-elevated rounded-xl p-3.5 space-y-2">
-      <div class="font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Formule CGNC &amp; Calcul (${y}${y <= 2025 ? 'R' : 'P'})</div>
-      <div class="p-2.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)] font-mono space-y-1">
-        <div class="text-[var(--muted-foreground)]">${m.formula}</div>
-        <div class="font-bold text-[var(--foreground)]">${m.calcFn(tY, pT, rY, fmtMoney, fmtPct)}</div>
+    <div class="surface-elevated rounded-xl p-4 space-y-2">
+      <div class="text-xs font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Formule CGNC &amp; Calcul (${y}${y <= 2025 ? 'R' : 'P'})</div>
+      <div class="p-3 rounded-lg bg-[var(--background)] border border-[var(--card-border)] font-mono space-y-1">
+        <div style="color:var(--muted-foreground);">${m.formula}</div>
+        <div class="font-bold" style="color:var(--foreground);">${m.calcFn(tY, pT, rY, fmtMoney, fmtPct)}</div>
       </div>
       <div class="flex flex-wrap gap-1.5 pt-0.5">
-        ${m.sources.map(s => `<span class="px-2 py-0.5 rounded-md border border-[var(--border)] bg-[var(--background)] font-mono text-[var(--muted-foreground)]">${s}</span>`).join('')}
+        ${m.sources.map(s => `<span class="px-2 py-0.5 rounded-md border border-[var(--card-border)] bg-[var(--card-subtle)] font-mono text-xs" style="color:var(--muted-foreground);">${s}</span>`).join('')}
       </div>
     </div>
 
-    <div class="surface-elevated rounded-xl p-3.5 space-y-1.5">
-      <div class="font-bold uppercase tracking-wide text-[var(--primary)]">Interprétation DAF — Menara Préfa</div>
-      <p class="leading-relaxed text-[var(--foreground)]">${m.interpretFn(v, pv, tY, rY, fmtMoney, fmtPct)}</p>
+    <div class="surface-elevated rounded-xl p-4 space-y-1.5">
+      <div class="text-xs font-bold uppercase tracking-wide" style="color:var(--primary);">Interprétation DAF — Menara Préfa</div>
+      <p class="leading-relaxed" style="color:var(--foreground);">${m.interpretFn(v, pv, tY, rY, fmtMoney, fmtPct)}</p>
     </div>
 
-    <div class="surface-elevated rounded-xl p-3.5 space-y-2">
+    <div class="surface-elevated rounded-xl p-4 space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <span class="font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Trajectoire 2024R–2028P &amp; Seuil BTP</span>
-        <span class="font-mono text-[var(--muted-foreground)]">Scénario : ${ui.ws.active_scenario.name}</span>
+        <span class="text-xs font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Trajectoire 2024R–2028P &amp; Seuil BTP</span>
+        <span class="font-mono text-xs" style="color:var(--subtle-foreground);">Scénario : ${ui.ws.active_scenario.name}</span>
       </div>
       <div>${renderRatioTrajectorySVG(key, model, y, fmtPct, escAttr)}</div>
     </div>
 
-    <div class="surface-elevated rounded-xl p-3.5 space-y-2">
-      <div class="font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Leviers d'action DAF &amp; Sensibilité</div>
+    <div class="surface-elevated rounded-xl p-4 space-y-2">
+      <div class="text-xs font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Leviers d'action DAF &amp; Sensibilité</div>
       <ul class="space-y-1.5">
-        ${m.levers.map(lv => `<li class="flex items-start gap-2"><span class="text-[var(--primary)] font-bold">•</span><span class="leading-snug">${lv}</span></li>`).join('')}
+        ${m.levers.map(lv => `<li class="flex items-start gap-2"><span style="color:var(--primary);" class="mt-0.5 shrink-0">${ICO_ARROW_R}</span><span class="leading-snug">${lv}</span></li>`).join('')}
       </ul>
     </div>`;
 
   document.getElementById('ratioDetailFooter').innerHTML = `
-    <button onclick="${isSelected ? `appActions.closeRatioDetail();appActions.setRatioViewMode('compare')` : `appActions.toggleRatioSelect('${key}')`}" class="px-3 py-2 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold transition-colors">
-      ${isSelected ? '✓ Dans le Comparateur — Ouvrir' : '+ Ajouter au Comparateur'}
+    <button onclick="${isSelected ? `appActions.closeRatioDetail();appActions.setRatioViewMode('compare')` : `appActions.toggleRatioSelect('${key}')`}" class="px-3 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold transition-colors">
+      ${isSelected ? 'Ouvrir dans le Comparateur' : '+ Ajouter au Comparateur'}
     </button>
-    <button onclick="appActions.closeRatioDetail();appActions.openPilotesTab('${m.pilotesTab}')" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-95 transition-opacity">
-      Simuler dans Atelier Pilotes →
+    <button onclick="appActions.closeRatioDetail();appActions.openPilotesTab('${m.pilotesTab}')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold hover:opacity-92 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">
+      <span>Simuler dans Pilotes</span>${ICO_ARROW_R}
     </button>`;
 }
 
@@ -404,7 +422,7 @@ function renderRatioCompareChartSVG(keys, ui, fmtPct) {
   const y = ui.selectedYear;
   const model = ui.ws.model;
   const scenRatios = ui.ws.scenario_ratios || {};
-  const W = 720, H = 268, pL = 52, pR = 24, pT = 24, pB = 34;
+  const W = 720, H = 264, pL = 52, pR = 24, pT = 22, pB = 34;
   const cW = W - pL - pR, cH = H - pT - pB;
 
   if (mode === 'scenarios') {
@@ -413,39 +431,37 @@ function renderRatioCompareChartSVG(keys, ui, fmtPct) {
     const scenColors = ['var(--chart-3)', 'var(--chart-1)', 'var(--chart-2)'];
     const getScVal = (sk, k) => scenRatios[sk]?.[String(y)]?.[k] ?? model[String(y)].ratios[k];
     const allVals = keys.flatMap(k => scenKeys.map(sk => getScVal(sk, k)));
-    const minV = Math.min(0, ...allVals);
-    const maxV = Math.max(1, ...allVals) * 1.18;
+    const ticks = niceTicks(Math.min(0, ...allVals), Math.max(1, ...allVals) * 1.15, 4);
+    const minV = ticks[0], maxV = ticks[ticks.length - 1];
     const yAt = v => pT + cH - ((v - minV) / Math.max(0.001, maxV - minV)) * cH;
     const yZero = yAt(0);
     const grpW = cW / Math.max(1, keys.length);
-    const barW = Math.min(28, (grpW - 26) / 3);
+    const barW = Math.min(28, (grpW - 24) / 3);
 
     const bars = keys.map((k, ki) => {
       const cx = pL + ki * grpW + grpW / 2;
-      return `
-        ${scenKeys.map((sk, si) => {
-          const val = getScVal(sk, k);
-          const x = cx - (1.5 * barW + 4) + si * (barW + 4);
-          const top = Math.min(yAt(val), yZero);
-          const h = Math.max(2, Math.abs(yZero - yAt(val)));
-          return `
-            <rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3" fill="${scenColors[si]}" opacity="0.9"/>
-            <text x="${(x + barW / 2).toFixed(1)}" y="${Math.max(12, top - 5).toFixed(1)}" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--foreground)">${fmtRatioVal(k, val, fmtPct)}</text>`;
-        }).join('')}
-        <text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--muted-foreground)">${RATIO_META[k].short}</text>`;
+      return scenKeys.map((sk, si) => {
+        const val = getScVal(sk, k);
+        const x = cx - (1.5 * barW + 4) + si * (barW + 4);
+        const top = Math.min(yAt(val), yZero);
+        const h = Math.max(2, Math.abs(yZero - yAt(val)));
+        const tId = window.chartTip?.reg({
+          title: `${RATIO_META[k].label} · ${scenLabels[si]}`,
+          rows: [
+            { color: scenColors[si], lbl: `${y}${y <= 2025 ? 'R' : 'P'}`, val: fmtRatioVal(k, val, fmtPct) },
+            { lbl: 'Cible BTP', val: RATIO_META[k].target },
+          ],
+        }) || '';
+        return `<rect x="${x.toFixed(1)}" y="${top.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="3.5" fill="${scenColors[si]}" opacity="0.9" style="cursor:pointer;" onmouseenter="window.chartTip?.show(event,'${tId}')" onmousemove="window.chartTip?.move(event)" onmouseleave="window.chartTip?.hide()"/>`;
+      }).join('') + `<text x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="12" font-weight="600" fill="var(--muted-foreground)">${RATIO_META[k].short}</text>`;
     }).join('');
 
     return `
-      <div class="flex flex-wrap items-center gap-4 text-xs text-[var(--muted-foreground)] mb-2">
+      <div class="flex flex-wrap items-center gap-4 text-xs mb-2" style="color:var(--muted-foreground);">
         ${scenLabels.map((l, i) => `<span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm inline-block" style="background:${scenColors[i]};"></span>${l} (${y}${y <= 2025 ? 'R' : 'P'})</span>`).join('')}
       </div>
-      <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" role="img" aria-label="Comparaison des ratios par scénario">
-        ${[0, 0.25, 0.5, 0.75, 1].map(t => {
-          const v = minV + t * (maxV - minV);
-          const yy = yAt(v);
-          return `<line x1="${pL}" y1="${yy.toFixed(1)}" x2="${W - pR}" y2="${yy.toFixed(1)}" stroke="var(--card-border)" stroke-dasharray="${t === 0 ? '' : '3 3'}"/>
-                  <text x="${pL - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted-foreground)">${Math.round(v)}</text>`;
-        }).join('')}
+      <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[460px] h-auto block" role="img" aria-label="Comparaison des ratios par scénario">
+        ${ticks.map(t => `<line x1="${pL}" y1="${yAt(t).toFixed(1)}" x2="${W - pR}" y2="${yAt(t).toFixed(1)}" stroke="var(--grid-line)" ${t === 0 ? '' : 'stroke-dasharray="3 3"'}/><text x="${pL - 8}" y="${(yAt(t) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="var(--subtle-foreground)">${t < 0 ? MINUS : ''}${Math.abs(t)}</text>`).join('')}
         ${bars}
       </svg>`;
   }
@@ -458,41 +474,44 @@ function renderRatioCompareChartSVG(keys, ui, fmtPct) {
     return { key: k, color: RATIO_SERIES_COLORS[idx % 4], vals, raw };
   });
   const allV = series.flatMap(s => s.vals);
-  const rawMin = Math.min(...allV, isBase100 ? 100 : Infinity);
-  const rawMax = Math.max(...allV, isBase100 ? 100 : -Infinity);
-  const pad = Math.max(2, (rawMax - rawMin) * 0.22);
-  const minV = rawMin - pad, maxV = rawMax + pad;
+  const ticks = niceTicks(Math.min(...allV, isBase100 ? 96 : Infinity) - 1, Math.max(...allV, isBase100 ? 104 : -Infinity) + 2, 4);
+  const minV = ticks[0], maxV = ticks[ticks.length - 1];
   const xAt = i => pL + (i / (YEARS.length - 1)) * cW;
   const yAt = v => pT + cH - ((v - minV) / Math.max(0.001, maxV - minV)) * cH;
   const activeIdx = YEARS.indexOf(y);
 
+  const hits = YEARS.map((yr, i) => {
+    const cx = xAt(i);
+    const cId = `cxCmp_${i}`;
+    const tId = window.chartTip?.reg({
+      title: `Comparatif ${yr}${yr <= 2025 ? 'R' : 'P'}${isBase100 ? ' (Base 100)' : ''}`,
+      crossId: cId,
+      rows: series.map(s => ({
+        color: s.color,
+        lbl: RATIO_META[s.key].short,
+        val: isBase100 ? `${s.vals[i].toFixed(1).replace('.', ',')} (${fmtRatioVal(s.key, s.raw[i], fmtPct)})` : fmtRatioVal(s.key, s.raw[i], fmtPct),
+      })),
+    }) || '';
+    return `<line id="${cId}" class="svg-crosshair" x1="${cx.toFixed(1)}" y1="${pT}" x2="${cx.toFixed(1)}" y2="${pT + cH}" stroke="var(--primary)" stroke-dasharray="3 3" stroke-width="1.2"/>
+            <rect class="svg-hit" x="${Math.max(pL, cx - cW / 8).toFixed(1)}" y="${pT}" width="${(cW / 4).toFixed(1)}" height="${cH}" fill="transparent"
+              onmouseenter="window.chartTip?.show(event,'${tId}')" onmousemove="window.chartTip?.move(event)" onmouseleave="window.chartTip?.hide('${cId}')"/>`;
+  }).join('');
+
   return `
-    <div class="flex flex-wrap items-center gap-4 text-xs text-[var(--muted-foreground)] mb-2">
-      ${series.map(s => `<span class="inline-flex items-center gap-1.5 font-medium text-[var(--foreground)]"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${s.color};"></span>${RATIO_META[s.key].short} (${isBase100 ? 'Base 100' : RATIO_META[s.key].unit})</span>`).join('')}
+    <div class="flex flex-wrap items-center gap-4 text-xs mb-2" style="color:var(--muted-foreground);">
+      ${series.map(s => `<span class="inline-flex items-center gap-1.5 font-medium" style="color:var(--foreground);"><span class="w-2.5 h-2.5 rounded-full inline-block" style="background:${s.color};"></span>${RATIO_META[s.key].short} (${isBase100 ? 'Base 100' : RATIO_META[s.key].unit})</span>`).join('')}
     </div>
-    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" role="img" aria-label="Évolution comparative des ratios">
-      ${[0, 0.25, 0.5, 0.75, 1].map(t => {
-        const v = minV + t * (maxV - minV);
-        const yy = yAt(v);
-        return `<line x1="${pL}" y1="${yy.toFixed(1)}" x2="${W - pR}" y2="${yy.toFixed(1)}" stroke="var(--card-border)" stroke-dasharray="${t === 0 ? '' : '3 3'}"/>
-                <text x="${pL - 8}" y="${(yy + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted-foreground)">${isBase100 ? Math.round(v) : v.toFixed(0)}</text>`;
-      }).join('')}
-      ${isBase100 ? `<line x1="${pL}" y1="${yAt(100).toFixed(1)}" x2="${W - pR}" y2="${yAt(100).toFixed(1)}" stroke="var(--muted-foreground)" stroke-width="1.2" stroke-dasharray="5 4"/>` : ''}
-      <line x1="${xAt(activeIdx).toFixed(1)}" y1="${pT}" x2="${xAt(activeIdx).toFixed(1)}" y2="${pT + cH}" stroke="var(--primary)" stroke-width="1.2" stroke-dasharray="4 3" opacity="0.65"/>
-      ${series.map((s, si) => {
+    <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[460px] h-auto block" role="img" aria-label="Évolution comparative des ratios">
+      ${ticks.map(t => `<line x1="${pL}" y1="${yAt(t).toFixed(1)}" x2="${W - pR}" y2="${yAt(t).toFixed(1)}" stroke="var(--grid-line)" stroke-dasharray="3 3"/><text x="${pL - 8}" y="${(yAt(t) + 4).toFixed(1)}" text-anchor="end" font-size="12" fill="var(--subtle-foreground)">${t < 0 ? MINUS : ''}${Math.abs(t)}</text>`).join('')}
+      ${isBase100 ? `<line x1="${pL}" y1="${yAt(100).toFixed(1)}" x2="${W - pR}" y2="${yAt(100).toFixed(1)}" stroke="var(--subtle-foreground)" stroke-width="1.2" stroke-dasharray="5 4"/>` : ''}
+      ${series.map(s => {
         const pts = s.vals.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
-        const yOff = (si % 2 === 0 ? -9 : 16);
         return `
-          <polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-          ${s.vals.map((v, i) => {
-            const x = xAt(i), yy = yAt(v);
-            const lbl = isBase100 ? v.toFixed(0) : fmtRatioVal(s.key, s.raw[i], fmtPct);
-            return `
-              <circle cx="${x.toFixed(1)}" cy="${yy.toFixed(1)}" r="${i === activeIdx ? 5 : 3.5}" fill="${i === activeIdx ? s.color : 'var(--card)'}" stroke="${s.color}" stroke-width="2.2"/>
-              ${i === activeIdx || i === YEARS.length - 1 ? `<text x="${x.toFixed(1)}" y="${Math.min(pT + cH - 4, Math.max(12, yy + yOff)).toFixed(1)}" text-anchor="middle" font-size="11" font-weight="700" fill="${s.color}">${lbl}</text>` : ''}`;
-          }).join('')}`;
+          <polyline points="${pts}" fill="none" stroke="${s.color}" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+          ${s.vals.map((v, i) => `<circle cx="${xAt(i).toFixed(1)}" cy="${yAt(v).toFixed(1)}" r="${i === activeIdx ? 5 : 3.4}" fill="${i === activeIdx ? s.color : 'var(--card)'}" stroke="${s.color}" stroke-width="2"/>`).join('')}`;
       }).join('')}
-      ${YEARS.map((yr, i) => `<text x="${xAt(i).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="11.5" font-weight="${yr === y ? '700' : '500'}" fill="${yr === y ? 'var(--primary)' : 'var(--muted-foreground)'}">${yr}${yr <= 2025 ? 'R' : 'P'}</text>`).join('')}
+      ${YEARS.map((yr, i) => `<text x="${xAt(i).toFixed(1)}" y="${H - 10}" text-anchor="middle" font-size="12" font-weight="${yr === y ? '700' : '500'}" fill="${yr === y ? 'var(--primary)' : 'var(--subtle-foreground)'}">${yr}${yr <= 2025 ? 'R' : 'P'}</text>`).join('')}
+      ${hits}
     </svg>`;
 }
 
@@ -504,94 +523,86 @@ export function renderRatiosModule(ui, fmtPct, escAttr) {
   const selected = ui.ratioSelected.filter(k => RATIO_META[k]);
   const scenRatios = ui.ws.scenario_ratios || {};
 
+  // ---- MODE STUDIO COMPARATEUR ----
   if (ui.ratioViewMode === 'compare') {
     const activeKeys = selected.length ? selected : ['margeEBE', 'margeNette', 'roe'];
     const distinctUnits = [...new Set(activeKeys.map(k => RATIO_META[k].unit))];
     const mixedUnits = distinctUnits.length > 1 && ui.ratioCompareMode === 'evolution';
 
     const addMenuHtml = ui.ratioAddMenuOpen ? `
-      <div class="absolute left-0 top-full mt-1.5 z-30 w-72 max-h-80 overflow-y-auto surface-elevated rounded-xl p-2 shadow-xl space-y-2 text-xs">
+      <div class="absolute left-0 top-full mt-1.5 z-30 w-72 max-h-80 overflow-y-auto surface-elevated rounded-xl p-2 space-y-2 text-xs" style="box-shadow:var(--shadow-pop);">
         ${RATIO_CATEGORIES.map(c => {
           const items = ALL_RATIO_KEYS.filter(k => RATIO_META[k].cat === c.id && !activeKeys.includes(k));
           if (!items.length) return '';
           return `<div>
-            <div class="px-2 py-1 font-bold uppercase text-[var(--muted-foreground)]">${c.label}</div>
-            ${items.map(k => `<button onclick="appActions.toggleRatioSelect('${k}')" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-[var(--background)] flex items-center justify-between gap-2"><span>${RATIO_META[k].label}</span><span class="font-mono text-[var(--muted-foreground)]">${fmtRatioVal(k, rY[k], fmtPct)}</span></button>`).join('')}
+            <div class="px-2 py-1 font-bold uppercase text-[11px]" style="color:var(--subtle-foreground);">${c.label}</div>
+            ${items.map(k => `<button onclick="appActions.toggleRatioSelect('${k}')" class="w-full text-left px-2 py-1.5 rounded-lg hover:bg-[var(--card-subtle)] flex items-center justify-between gap-2"><span>${RATIO_META[k].label}</span><span class="font-mono" style="color:var(--muted-foreground);">${fmtRatioVal(k, rY[k], fmtPct)}</span></button>`).join('')}
           </div>`;
         }).join('')}
       </div>` : '';
 
     return `
       <div class="space-y-4">
-        <div class="surface-elevated rounded-2xl p-3.5 flex flex-wrap items-center justify-between gap-3">
+        <div class="surface-elevated rounded-2xl p-3 flex flex-wrap items-center justify-between gap-2.5">
           <div class="flex flex-wrap items-center gap-2">
-            <button onclick="appActions.setRatioViewMode('categories')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-xs font-semibold">← Retour aux Catégories</button>
+            <button onclick="appActions.setRatioViewMode('categories')" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)] text-xs font-semibold">${ICO_ARROW_L} Catégories</button>
             <div class="flex flex-wrap items-center gap-1.5">
               ${activeKeys.map((k, idx) => `
-                <span class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] text-xs font-semibold">
+                <span class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--background)] text-xs font-semibold">
                   <span class="w-2 h-2 rounded-full shrink-0" style="background:${RATIO_SERIES_COLORS[idx % 4]};"></span>
-                  <button onclick="appActions.openRatioDetail('${k}')" class="hover:underline" title="Voir l'interprétation DAF">${RATIO_META[k].short}</button>
-                  ${activeKeys.length > 1 ? `<button onclick="appActions.toggleRatioSelect('${k}')" class="ml-0.5 px-1 rounded hover:bg-[var(--card)] text-[var(--muted-foreground)]" aria-label="Retirer ${escAttr(RATIO_META[k].short)}">×</button>` : ''}
+                  <button onclick="appActions.openRatioDetail('${k}')" class="hover:underline" title="Interprétation DAF">${RATIO_META[k].short}</button>
+                  ${activeKeys.length > 1 ? `<button onclick="appActions.toggleRatioSelect('${k}')" class="ml-0.5 px-1 rounded hover:bg-[var(--card)]" style="color:var(--muted-foreground);" aria-label="Retirer ${escAttr(RATIO_META[k].short)}">×</button>` : ''}
                 </span>`).join('')}
             </div>
             ${activeKeys.length < 4 ? `
               <div class="relative">
-                <button onclick="appActions.toggleRatioAddMenu()" class="px-2.5 py-1 rounded-full border border-dashed border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold text-[var(--primary)]">+ Ajouter ratio</button>
+                <button onclick="appActions.toggleRatioAddMenu()" class="px-2.5 h-8 rounded-full border border-dashed border-[var(--border)] hover:border-[var(--primary)] text-xs font-semibold" style="color:var(--primary);">+ Ajouter ratio</button>
                 ${addMenuHtml}
               </div>` : ''}
           </div>
-          <div class="flex flex-wrap items-center gap-2">
-            <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--background)] p-0.5 text-xs">
-              ${[
-                ['evolution', 'Évolution 2024–2028'],
-                ['scenarios', 'Prudent / Central / Ambitieux'],
-                ['base100',   'Base 100'],
-              ].map(([mId, mLbl]) => `<button onclick="appActions.setRatioCompareMode('${mId}')" class="px-2.5 py-1 rounded-md font-semibold transition-colors ${ui.ratioCompareMode === mId ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'}">${mLbl}</button>`).join('')}
-            </div>
-            <a href="/api/export/pack-conseil.html?ratios=${encodeURIComponent(activeKeys.join(','))}&mode=${encodeURIComponent(ui.ratioCompareMode)}&year=${ui.selectedYear}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--primary)] text-[var(--primary)] bg-[var(--card)] hover:bg-[var(--background)] text-xs font-semibold whitespace-nowrap">↗ Pack Conseil</a>
+          <div class="inline-flex rounded-lg border border-[var(--card-border)] bg-[var(--background)] p-0.5 text-xs">
+            ${[
+              ['evolution', 'Évolution 24–28'],
+              ['scenarios', 'Prudent / Central / Ambit.'],
+              ['base100',   'Base 100'],
+            ].map(([mId, mLbl]) => `<button onclick="appActions.setRatioCompareMode('${mId}')" class="px-2.5 py-1 rounded-md font-semibold transition-colors ${ui.ratioCompareMode === mId ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : ''}" style="${ui.ratioCompareMode === mId ? '' : 'color:var(--muted-foreground);'}">${mLbl}</button>`).join('')}
           </div>
         </div>
 
         ${mixedUnits ? `
-          <div class="rounded-xl px-3.5 py-2.5 border text-xs flex flex-wrap items-center justify-between gap-2 tint-primary">
-            <span>Unités différentes détectées (${distinctUnits.join(', ')}) : le mode <strong>Base 100 (2024R = 100)</strong> permet de comparer leurs dynamiques sur une échelle commune.</span>
-            <button onclick="appActions.setRatioCompareMode('base100')" class="px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Passer en Base 100</button>
+          <div class="rounded-xl px-4 py-2.5 border text-xs flex flex-wrap items-center justify-between gap-2 tint-primary">
+            <span>Unités mixtes (${distinctUnits.join(', ')}) : passez en <strong>Base 100 (2024R = 100)</strong> pour comparer les dynamiques sur la même échelle.</span>
+            <button onclick="appActions.setRatioCompareMode('base100')" class="px-2.5 py-1 rounded-md font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Passer en Base 100</button>
           </div>` : ''}
 
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-          <div class="lg:col-span-8 surface-elevated rounded-2xl p-4 min-w-0">
+          <div class="lg:col-span-8 surface-elevated rounded-2xl p-4 sm:p-5 min-w-0">
             <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
-              <h2 class="text-xs font-bold uppercase tracking-wide">
-                ${ui.ratioCompareMode === 'evolution' ? 'Comparaison Multi-Séries (2024R–2028P)' : ui.ratioCompareMode === 'scenarios' ? `Sensibilité Scénarios — Exercice ${y}${y <= 2025 ? 'R' : 'P'}` : 'Dynamique Comparée — Indice Base 100 (2024R = 100)'}
+              <h2 class="text-[14px] font-bold tracking-tight">
+                ${ui.ratioCompareMode === 'evolution' ? 'Comparaison Multi-Séries (2024R–2028P)' : ui.ratioCompareMode === 'scenarios' ? `Sensibilité Scénarios — Exercice ${y}${y <= 2025 ? 'R' : 'P'}` : 'Dynamique Comparée — Base 100 (2024R = 100)'}
               </h2>
-              <span class="text-xs font-mono text-[var(--muted-foreground)]">Scénario actif : ${ui.ws.active_scenario.name}</span>
+              <span class="text-xs font-mono" style="color:var(--subtle-foreground);">Scénario : ${ui.ws.active_scenario.name} · Survoler</span>
             </div>
             <div class="overflow-x-auto">${renderRatioCompareChartSVG(activeKeys, ui, fmtPct)}</div>
           </div>
 
-          <div class="lg:col-span-4 surface-elevated rounded-2xl p-4 space-y-3 min-w-0">
-            <div class="flex items-center justify-between gap-2">
-              <h2 class="text-xs font-bold uppercase tracking-wide">Écart vs Cibles BTP (${y}${y <= 2025 ? 'R' : 'P'})</h2>
-              <span class="text-xs text-[var(--muted-foreground)]">Cliquer = interprétation</span>
+          <div class="lg:col-span-4 surface-elevated rounded-2xl p-4 space-y-2 min-w-0">
+            <div class="flex items-center justify-between gap-2 pb-1">
+              <h2 class="text-[14px] font-bold tracking-tight">Écart vs Cibles BTP (${y}${y <= 2025 ? 'R' : 'P'})</h2>
+              <span class="text-xs" style="color:var(--subtle-foreground);">Fiche DAF</span>
             </div>
-            <div class="space-y-2.5">
+            <div class="divide-y divide-[var(--card-border)]">
               ${activeKeys.map((k, idx) => {
                 const m = RATIO_META[k], v = rY[k], st = getRatioStatus(k, v);
-                const pctBar = m.higherIsBetter
-                  ? Math.min(100, Math.max(10, (v / Math.max(0.1, m.targetNum * 1.25)) * 100))
-                  : Math.min(100, Math.max(10, (m.targetNum / Math.max(0.1, Math.abs(v))) * 75));
                 return `
-                  <button onclick="appActions.openRatioDetail('${k}')" class="w-full text-left p-3 rounded-xl border border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--primary)] transition-colors space-y-1.5">
-                    <div class="flex items-center justify-between gap-2 text-xs">
-                      <span class="font-semibold flex items-center gap-1.5 min-w-0 truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${RATIO_SERIES_COLORS[idx % 4]};"></span><span class="truncate">${m.label}</span></span>
-                      <span class="px-2 py-0.5 rounded-full border text-xs font-semibold shrink-0 ${st.cls}">${st.label}</span>
+                  <button onclick="appActions.openRatioDetail('${k}')" class="w-full text-left py-2.5 px-2 -mx-2 rounded-lg hover:bg-[var(--card-subtle)] transition-colors flex items-center justify-between gap-2">
+                    <div class="min-w-0">
+                      <div class="flex items-center gap-2 text-xs font-semibold truncate"><span class="w-2 h-2 rounded-full shrink-0" style="background:${RATIO_SERIES_COLORS[idx % 4]};"></span><span class="truncate">${m.label}</span></div>
+                      <div class="text-xs font-mono mt-0.5" style="color:var(--subtle-foreground);">Cible ${m.target}</div>
                     </div>
-                    <div class="flex items-baseline justify-between gap-2 text-xs font-mono">
-                      <span class="text-sm font-bold tabular">${fmtRatioVal(k, v, fmtPct)}</span>
-                      <span class="text-[var(--muted-foreground)]">Cible ${m.target}</span>
-                    </div>
-                    <div class="h-2 rounded-full bg-[var(--card)] overflow-hidden">
-                      <div class="h-full rounded-full" style="width:${pctBar.toFixed(0)}%;background:${RATIO_SERIES_COLORS[idx % 4]};"></div>
+                    <div class="text-right shrink-0">
+                      <div class="text-sm font-mono font-bold tabular">${fmtRatioVal(k, v, fmtPct)}</div>
+                      <span class="inline-flex px-2 py-0 rounded-full border text-[11px] font-semibold ${st.cls}">${st.label}</span>
                     </div>
                   </button>`;
               }).join('')}
@@ -600,40 +611,40 @@ export function renderRatiosModule(ui, fmtPct, escAttr) {
         </div>
 
         <div class="surface-elevated rounded-2xl overflow-hidden">
-          <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap items-center justify-between gap-2 text-xs">
-            <span class="font-bold uppercase tracking-wide">Tableau Comparatif Côte à Côte (Cliquer un ratio pour son interprétation DAF)</span>
-            <a href="/api/export/cgnc.csv" class="font-semibold text-[var(--primary)] hover:underline">↓ Exporter CSV Excel</a>
+          <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <span class="font-bold text-[14px]">Tableau Comparatif Côte à Côte</span>
+            <a href="/api/export/cgnc.csv" class="inline-flex items-center gap-1 font-semibold hover:underline" style="color:var(--primary);">${ICO_DOWN} Exporter CSV Excel</a>
           </div>
           <div class="overflow-x-auto">
-            <table class="w-full text-xs fin-table border-collapse min-w-[820px]">
+            <table class="w-full exec-table border-collapse min-w-[780px]">
               <thead>
-                <tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]">
-                  <th class="sticky-col bg-[var(--background)] py-2.5 px-3 text-left min-w-[210px]">Ratio sélectionné</th>
-                  ${YEARS.map(yr => `<th class="py-2 px-3 text-right font-mono whitespace-nowrap ${yr === y ? 'year-pill-focus' : ''}">${yr}${yr <= 2025 ? 'R' : 'P'}</th>`).join('')}
-                  <th class="py-2 px-3 text-right font-mono whitespace-nowrap">Δ ${String(y).slice(2)}/${String(prevYr).slice(2)}</th>
-                  <th class="py-2 px-3 text-center whitespace-nowrap">Cible BTP</th>
-                  <th class="py-2 px-3 text-center font-mono whitespace-nowrap">Prudent ↔ Ambitieux</th>
+                <tr class="bg-[var(--card)]">
+                  <th class="sticky-col bg-[var(--card)] py-2.5 px-4 text-left min-w-[210px]">Ratio sélectionné</th>
+                  ${YEARS.map(yr => `<th class="py-2.5 px-3 text-right font-mono ${yr === y ? 'text-[var(--primary)] font-bold' : ''}">${yr}${yr <= 2025 ? 'R' : 'P'}</th>`).join('')}
+                  <th class="py-2.5 px-3 text-right font-mono">Δ ${String(y).slice(2)}/${String(prevYr).slice(2)}</th>
+                  <th class="py-2.5 px-3 text-center">Cible BTP</th>
+                  <th class="py-2.5 px-4 text-center font-mono">Prudent ↔ Ambitieux</th>
                 </tr>
               </thead>
               <tbody>
                 ${activeKeys.map((k, idx) => {
                   const m = RATIO_META[k], v = rY[k], pv = pR[k];
-                  const fav = isDeltaFavorable(k, v, pv);
+                  const dt = y === 2024 ? { text: '—', tone: 'neutral' } : fmtRatioDeltaInfo(k, v, pv);
                   const vPru = scenRatios.prudent?.[String(y)]?.[k] ?? v;
                   const vAmb = scenRatios.ambitieux?.[String(y)]?.[k] ?? v;
                   return `
-                    <tr onclick="appActions.openRatioDetail('${k}')" class="border-b border-[var(--card-border)] hover:bg-[var(--background)] cursor-pointer transition-colors">
-                      <td class="sticky-col bg-[var(--card)] py-2.5 px-3 font-semibold whitespace-nowrap">
+                    <tr onclick="appActions.openRatioDetail('${k}')" class="hover:bg-[var(--card-subtle)] cursor-pointer transition-colors">
+                      <td class="sticky-col bg-[var(--card)] py-2.5 px-4 font-semibold whitespace-nowrap">
                         <span class="inline-flex items-center gap-2">
                           <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${RATIO_SERIES_COLORS[idx % 4]};"></span>
-                          <span class="hover:text-[var(--primary)]">${m.label}</span>
-                          <span class="text-[var(--muted-foreground)] font-normal">ⓘ</span>
+                          <span>${m.label}</span>
+                          <span style="color:var(--subtle-foreground);">${ICO_INFO}</span>
                         </span>
                       </td>
-                      ${YEARS.map(yr => `<td class="py-2.5 px-3 text-right font-mono tabular whitespace-nowrap ${yr === y ? 'font-bold bg-[var(--background)]' : ''}">${fmtRatioVal(k, model[String(yr)].ratios[k], fmtPct)}</td>`).join('')}
-                      <td class="py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap ${fav ? 'text-[var(--success)]' : 'text-[var(--warning)]'}">${y === 2024 ? '—' : fmtRatioDelta(k, v, pv)}</td>
-                      <td class="py-2.5 px-3 text-center font-mono text-[var(--muted-foreground)] whitespace-nowrap">${m.target}</td>
-                      <td class="py-2.5 px-3 text-center font-mono tabular whitespace-nowrap text-[var(--muted-foreground)]">${fmtRatioVal(k, vPru, fmtPct)} ↔ <strong class="text-[var(--foreground)]">${fmtRatioVal(k, vAmb, fmtPct)}</strong></td>
+                      ${YEARS.map(yr => `<td class="py-2.5 px-3 text-right font-mono tabular whitespace-nowrap ${yr === y ? 'font-bold bg-[var(--card-subtle)]' : ''}">${fmtRatioVal(k, model[String(yr)].ratios[k], fmtPct)}</td>`).join('')}
+                      <td class="py-2.5 px-3 text-right font-mono font-semibold whitespace-nowrap" style="color:${deltaColor(dt.tone)};">${dt.text}</td>
+                      <td class="py-2.5 px-3 text-center font-mono whitespace-nowrap" style="color:var(--subtle-foreground);">${m.target}</td>
+                      <td class="py-2.5 px-4 text-center font-mono tabular whitespace-nowrap" style="color:var(--muted-foreground);">${fmtRatioVal(k, vPru, fmtPct)} ↔ <strong style="color:var(--foreground);">${fmtRatioVal(k, vAmb, fmtPct)}</strong></td>
                     </tr>`;
                 }).join('')}
               </tbody>
@@ -643,111 +654,141 @@ export function renderRatiosModule(ui, fmtPct, escAttr) {
       </div>`;
   }
 
-  const visibleCats = ui.ratioCatFilter === 'all'
-    ? RATIO_CATEGORIES
-    : RATIO_CATEGORIES.filter(c => c.id === ui.ratioCatFilter);
+  // ---- MODE GRILLE 10/10 PARFAITEMENT SYMÉTRIQUE (Zéro dock flottant qui masque des lignes !) ----
+  const q = (ui.ratioQuery || '').trim().toLowerCase();
+  const renderCatCard = cat => {
+    const keys = ALL_RATIO_KEYS.filter(k => RATIO_META[k].cat === cat.id && (!q || RATIO_META[k].label.toLowerCase().includes(q)));
+    if (!keys.length) return '';
+    const selInCat = keys.filter(k => selected.includes(k)).length;
+    return `
+      <section class="surface-elevated rounded-2xl overflow-hidden">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h3 class="text-[14px] font-bold tracking-tight truncate">${cat.label}</h3>
+              <span class="px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] text-xs font-mono font-semibold">${keys.length}</span>
+            </div>
+            <p class="text-xs mt-0.5 truncate" style="color:var(--muted-foreground);">${cat.desc}</p>
+          </div>
+          <span class="px-2 py-0.5 rounded-full border text-xs font-semibold shrink-0 whitespace-nowrap ${selInCat ? 'tint-primary' : 'tint-neutral'}">${selInCat ? `${selInCat} coché${selInCat > 1 ? 's' : ''}` : 'Fiche DAF'}</span>
+        </div>
+
+        <!-- Table desktop (≥ 640px) -->
+        <div class="hidden sm:block overflow-x-auto">
+          <table class="w-full exec-table border-collapse">
+            <thead>
+              <tr class="bg-[var(--card)]">
+                <th class="py-2 pl-4 pr-2 w-10 text-center" title="Cocher pour comparer">✓</th>
+                <th class="py-2 px-2 text-left">Indicateur</th>
+                <th class="py-2 px-2.5 text-right font-mono">${y}${y <= 2025 ? 'R' : 'P'}</th>
+                <th class="py-2 px-2.5 text-right font-mono">Δ N−1</th>
+                <th class="py-2 px-2.5 text-center">Cible</th>
+                <th class="py-2 pr-4 pl-2 text-right">Statut</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${keys.map(k => {
+                const m = RATIO_META[k], v = rY[k], pv = pR[k];
+                const isChecked = selected.includes(k);
+                const dt = y === 2024 ? { text: '—', tone: 'neutral' } : fmtRatioDeltaInfo(k, v, pv);
+                const st = getRatioStatus(k, v);
+                return `
+                  <tr onclick="appActions.openRatioDetail('${k}')" class="hover:bg-[var(--card-subtle)] cursor-pointer transition-colors" style="${isChecked ? 'background:color-mix(in srgb,var(--primary) 6%,var(--card));' : ''}">
+                    <td class="py-2.5 pl-4 pr-2 text-center" onclick="appActions.toggleRatioSelect('${k}', event)">
+                      <input type="checkbox" class="cb-custom" ${isChecked ? 'checked' : ''} aria-label="Sélectionner ${escAttr(m.label)}" />
+                    </td>
+                    <td class="py-2.5 px-2 font-medium">${m.label}</td>
+                    <td class="py-2.5 px-2.5 text-right font-mono font-bold tabular whitespace-nowrap">${fmtRatioVal(k, v, fmtPct)}</td>
+                    <td class="py-2.5 px-2.5 text-right font-mono font-medium whitespace-nowrap" style="color:${deltaColor(dt.tone)};">${dt.text}</td>
+                    <td class="py-2.5 px-2.5 text-center font-mono text-xs whitespace-nowrap" style="color:var(--subtle-foreground);">${m.target}</td>
+                    <td class="py-2 pr-4 pl-2 text-right"><span class="inline-flex px-2 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap ${st.cls}">${st.label}</span></td>
+                  </tr>`;
+              }).join('')}
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Cartes mobiles (< 640px) sans scroll horizontal -->
+        <div class="sm:hidden divide-y divide-[var(--card-border)]">
+          ${keys.map(k => {
+            const m = RATIO_META[k], v = rY[k], pv = pR[k];
+            const isChecked = selected.includes(k);
+            const dt = y === 2024 ? { text: '—', tone: 'neutral' } : fmtRatioDeltaInfo(k, v, pv);
+            const st = getRatioStatus(k, v);
+            return `
+              <div onclick="appActions.openRatioDetail('${k}')" class="p-3.5 flex items-start gap-3 cursor-pointer" style="${isChecked ? 'background:color-mix(in srgb,var(--primary) 6%,var(--card));' : ''}">
+                <div class="pt-0.5" onclick="appActions.toggleRatioSelect('${k}', event)">
+                  <input type="checkbox" class="cb-custom" ${isChecked ? 'checked' : ''} aria-label="Sélectionner ${escAttr(m.label)}" />
+                </div>
+                <div class="flex-1 min-w-0">
+                  <div class="flex items-start justify-between gap-2">
+                    <span class="text-[13px] font-semibold leading-snug">${m.label}</span>
+                    <span class="font-mono font-bold text-sm tabular shrink-0">${fmtRatioVal(k, v, fmtPct)}</span>
+                  </div>
+                  <div class="flex items-center justify-between gap-2 mt-1.5 text-xs">
+                    <span class="font-mono" style="color:${deltaColor(dt.tone)};">${dt.text} · <span style="color:var(--subtle-foreground);">Cible ${m.target}</span></span>
+                    <span class="px-2 py-0.5 rounded-full border font-semibold ${st.cls}">${st.label}</span>
+                  </div>
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+      </section>`;
+  };
+
+  const leftCats = RATIO_CATEGORIES.filter(c => c.col === 'left' && (ui.ratioCatFilter === 'all' || ui.ratioCatFilter === c.id));
+  const rightCats = RATIO_CATEGORIES.filter(c => c.col === 'right' && (ui.ratioCatFilter === 'all' || ui.ratioCatFilter === c.id));
+  const gridHtml = ui.ratioCatFilter === 'all'
+    ? `<div class="grid grid-cols-1 xl:grid-cols-2 gap-4 items-start">
+         <div class="space-y-4 min-w-0">${leftCats.map(renderCatCard).join('')}</div>
+         <div class="space-y-4 min-w-0">${rightCats.map(renderCatCard).join('')}</div>
+       </div>`
+    : `<div class="space-y-4">${[...leftCats, ...rightCats].map(renderCatCard).join('')}</div>`;
+
+  // Barre intégrée de filtres + sélection active (zéro pilule flottante qui cache des lignes !)
+  const selectionRow = selected.length ? `
+    <div class="pt-2.5 mt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center gap-1.5 text-xs">
+        <span class="font-semibold mr-0.5" style="color:var(--muted-foreground);">Sélection (${selected.length}/4) :</span>
+        ${selected.map((k, idx) => `
+          <span class="inline-flex items-center gap-1.5 pl-2 pr-1 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--background)] font-semibold">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${RATIO_SERIES_COLORS[idx % 4]};"></span>
+            <button onclick="appActions.openRatioDetail('${k}')" class="hover:underline">${RATIO_META[k].short}</button>
+            <button onclick="appActions.toggleRatioSelect('${k}', event)" class="w-4 h-4 rounded-full hover:bg-[var(--card-border)] flex items-center justify-center" style="color:var(--muted-foreground);" aria-label="Retirer ${escAttr(RATIO_META[k].short)}">×</button>
+          </span>`).join('')}
+        <button onclick="appActions.clearRatioSelection()" class="text-xs font-medium hover:underline ml-1" style="color:var(--subtle-foreground);">Tout effacer</button>
+      </div>
+      <div class="flex items-center gap-2">
+        <a href="/api/export/cgnc.csv" class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)] text-xs font-semibold" style="color:var(--muted-foreground);">${ICO_DOWN} CSV</a>
+        <button onclick="appActions.setRatioViewMode('compare')" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold hover:opacity-92 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">Comparateur (${selected.length}) ${ICO_ARROW_R}</button>
+      </div>
+    </div>` : '';
 
   return `
-    <div class="space-y-4 ${selected.length ? 'pb-16' : ''}">
-      <div class="surface-elevated rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <button onclick="appActions.setRatioCatFilter('all')" class="px-2.5 py-1.5 rounded-lg border font-semibold transition-colors ${ui.ratioCatFilter === 'all' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]'}">Toutes (20)</button>
-          ${RATIO_CATEGORIES.map(c => {
-            const cnt = ALL_RATIO_KEYS.filter(k => RATIO_META[k].cat === c.id).length;
-            return `<button onclick="appActions.setRatioCatFilter('${c.id}')" class="px-2.5 py-1.5 rounded-lg border font-semibold transition-colors ${ui.ratioCatFilter === c.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]'}">${c.short} (${cnt})</button>`;
-          }).join('')}
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5 text-xs">
-          <span class="text-[var(--muted-foreground)] font-medium mr-0.5">Packs DAF :</span>
-          ${RATIO_PACKS.map(pk => {
-            const isPackActive = pk.keys.length === selected.length && pk.keys.every(k => selected.includes(k));
-            return `<button onclick="appActions.applyRatioPack('${pk.id}')" class="px-2.5 py-1.5 rounded-lg border font-semibold transition-colors ${isPackActive ? 'tint-primary' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]'}">${pk.label}</button>`;
-          }).join('')}
-          <button onclick="appActions.setRatioViewMode('compare')" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-95 ml-1">Comparateur (${selected.length}) →</button>
-          <a href="/api/export/cgnc.csv" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] font-semibold text-[var(--primary)]">↓ CSV</a>
-        </div>
-      </div>
-
-      <div class="grid grid-cols-1 ${visibleCats.length > 1 ? 'xl:grid-cols-2' : ''} gap-4">
-        ${visibleCats.map(cat => {
-          const keys = ALL_RATIO_KEYS.filter(k => RATIO_META[k].cat === cat.id);
-          const selInCat = keys.filter(k => selected.includes(k)).length;
-          return `
-            <section class="surface-elevated rounded-2xl overflow-hidden flex flex-col">
-              <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-2">
-                    <h2 class="text-xs font-bold uppercase tracking-wide truncate">${cat.label}</h2>
-                    <span class="px-2 py-0.5 rounded-full border border-[var(--border)] bg-[var(--card)] text-xs font-mono font-semibold">${keys.length}</span>
-                  </div>
-                  <p class="text-xs text-[var(--muted-foreground)] mt-0.5 truncate">${cat.desc}</p>
-                </div>
-                ${selInCat ? `<span class="px-2 py-0.5 rounded-full border text-xs font-semibold tint-primary shrink-0">${selInCat} coché${selInCat > 1 ? 's' : ''}</span>` : `<span class="text-xs text-[var(--muted-foreground)] shrink-0">Cliquer = interprétation</span>`}
-              </div>
-              <div class="overflow-x-auto flex-1">
-                <table class="w-full text-xs fin-table border-collapse">
-                  <thead>
-                    <tr class="border-b border-[var(--card-border)] text-[var(--muted-foreground)] bg-[var(--card)]">
-                      <th class="py-2 pl-3 pr-1.5 w-8 text-center" title="Cocher pour comparer">✓</th>
-                      <th class="py-2 px-2 text-left">Ratio</th>
-                      <th class="py-2 px-2 text-right font-mono whitespace-nowrap">${y}${y <= 2025 ? 'R' : 'P'}</th>
-                      <th class="py-2 px-2 text-right font-mono whitespace-nowrap">Δ N-1</th>
-                      <th class="py-2 px-2 text-center whitespace-nowrap">Cible</th>
-                      <th class="py-2 pr-3 pl-1.5 text-center whitespace-nowrap">Statut</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    ${keys.map(k => {
-                      const m = RATIO_META[k], v = rY[k], pv = pR[k];
-                      const isChecked = selected.includes(k);
-                      const isDetail = ui.ratioDetailKey === k;
-                      const fav = isDeltaFavorable(k, v, pv);
-                      const st = getRatioStatus(k, v);
-                      const rowStyle = isDetail || isChecked
-                        ? 'background: color-mix(in srgb, var(--primary) 11%, var(--card));'
-                        : '';
-                      return `
-                        <tr onclick="appActions.openRatioDetail('${k}')" style="${rowStyle}" class="border-b border-[var(--card-border)] last:border-b-0 hover:bg-[var(--background)] cursor-pointer transition-colors">
-                          <td class="py-2.5 pl-3 pr-1.5 text-center" onclick="appActions.toggleRatioSelect('${k}', event)">
-                            <input type="checkbox" ${isChecked ? 'checked' : ''} aria-label="Sélectionner ${escAttr(m.label)} pour comparer" class="w-4 h-4 rounded accent-[var(--primary)] cursor-pointer align-middle" />
-                          </td>
-                          <td class="py-2.5 px-2 font-medium">
-                            <div class="flex items-center gap-1.5">
-                              <span class="hover:text-[var(--primary)] transition-colors">${m.label}</span>
-                              <span class="text-[var(--muted-foreground)] opacity-70" title="Cliquer pour voir l'interprétation DAF">ⓘ</span>
-                            </div>
-                          </td>
-                          <td class="py-2.5 px-2 text-right font-mono font-bold tabular whitespace-nowrap">${fmtRatioVal(k, v, fmtPct)}</td>
-                          <td class="py-2.5 px-2 text-right font-mono whitespace-nowrap ${y === 2024 ? 'text-[var(--muted-foreground)]' : fav ? 'text-[var(--success)]' : 'text-[var(--warning)]'}">${y === 2024 ? '—' : fmtRatioDelta(k, v, pv)}</td>
-                          <td class="py-2.5 px-2 text-center font-mono text-[var(--muted-foreground)] whitespace-nowrap">${m.target}</td>
-                          <td class="py-2 pr-3 pl-1.5 text-center"><span class="px-2 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap ${st.cls}">${st.label}</span></td>
-                        </tr>`;
-                    }).join('')}
-                  </tbody>
-                </table>
-              </div>
-            </section>`;
-        }).join('')}
-      </div>
-
-      ${selected.length ? `
-        <div class="sticky bottom-3 z-20 surface-elevated rounded-2xl px-4 py-3 border-2 border-[var(--primary)] shadow-xl flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2 text-xs">
-            <span class="font-bold text-[var(--primary)]">${selected.length} ratio${selected.length > 1 ? 's' : ''} sélectionné${selected.length > 1 ? 's' : ''} <span class="font-normal text-[var(--muted-foreground)]">(max 4)</span></span>
-            <div class="flex flex-wrap items-center gap-1.5">
-              ${selected.map((k, idx) => `
-                <span class="inline-flex items-center gap-1.5 pl-2.5 pr-1.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] font-semibold">
-                  <span class="w-2 h-2 rounded-full shrink-0" style="background:${RATIO_SERIES_COLORS[idx % 4]};"></span>
-                  <span>${RATIO_META[k].short}</span>
-                  <button onclick="appActions.toggleRatioSelect('${k}')" class="px-1 rounded hover:bg-[var(--card)] text-[var(--muted-foreground)]" aria-label="Retirer ${escAttr(RATIO_META[k].short)}">×</button>
-                </span>`).join('')}
+    <div class="space-y-4">
+      <div class="surface-elevated rounded-2xl p-3">
+        <div class="flex flex-wrap items-center justify-between gap-2.5">
+          <div class="flex flex-wrap items-center gap-2">
+            <div class="relative flex items-center">
+              <span class="absolute left-2.5 pointer-events-none" style="color:var(--subtle-foreground);">${ICO_SEARCH}</span>
+              <input id="ratioSearchInput" type="text" value="${escAttr(ui.ratioQuery || '')}" oninput="appActions.setRatioQuery(this.value)" placeholder="Filtrer un ratio…" class="pl-8 pr-3 h-8 mob-chip-tap rounded-lg border border-[var(--card-border)] bg-[var(--background)] text-xs w-40 sm:w-44 focus:border-[var(--primary)] outline-none" />
+            </div>
+            <div class="flex flex-wrap items-center gap-1">
+              <button onclick="appActions.setRatioCatFilter('all')" class="px-2.5 h-8 mob-chip-tap rounded-lg border text-xs font-semibold transition-colors ${ui.ratioCatFilter === 'all' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)]'}" style="${ui.ratioCatFilter === 'all' ? '' : 'color:var(--muted-foreground);'}">Tous (20)</button>
+              ${RATIO_CATEGORIES.map(c => `<button onclick="appActions.setRatioCatFilter('${c.id}')" class="px-2.5 h-8 mob-chip-tap rounded-lg border text-xs font-semibold transition-colors ${ui.ratioCatFilter === c.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)]'}" style="${ui.ratioCatFilter === c.id ? '' : 'color:var(--muted-foreground);'}">${c.short}</button>`).join('')}
             </div>
           </div>
-          <div class="flex items-center gap-2 text-xs">
-            <button onclick="appActions.clearRatioSelection()" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--foreground)] font-semibold">Tout effacer</button>
-            <a href="/api/export/pack-conseil.html?ratios=${encodeURIComponent(selected.join(','))}&mode=${encodeURIComponent(ui.ratioCompareMode)}&year=${ui.selectedYear}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--primary)] text-[var(--primary)] bg-[var(--card)] hover:bg-[var(--background)] font-semibold whitespace-nowrap">↗ Pack Conseil</a>
-            <button onclick="appActions.setRatioViewMode('compare')" class="px-4 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-95">Ouvrir le Comparateur (${selected.length}) →</button>
+          <div class="flex flex-wrap items-center gap-1.5 text-xs">
+            <span class="font-medium mr-0.5 hidden sm:inline" style="color:var(--subtle-foreground);">Packs :</span>
+            ${RATIO_PACKS.map(pk => {
+              const isPackActive = pk.keys.length === selected.length && pk.keys.every(k => selected.includes(k));
+              return `<button onclick="appActions.applyRatioPack('${pk.id}')" class="px-2.5 h-8 mob-chip-tap rounded-lg border font-semibold transition-colors ${isPackActive ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)]'}">${pk.label}</button>`;
+            }).join('')}
+            ${!selected.length ? `<button onclick="appActions.setRatioViewMode('compare')" class="inline-flex items-center gap-1.5 px-3 h-8 mob-chip-tap rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Comparateur ${ICO_ARROW_R}</button>` : ''}
           </div>
-        </div>` : ''}
+        </div>
+        ${selectionRow}
+      </div>
+      ${gridHtml}
     </div>`;
 }

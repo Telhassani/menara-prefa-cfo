@@ -1,6 +1,6 @@
-import { api } from './api.js';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js';
-import { RATIO_PACKS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js';
+import { api } from './api.js?v=2';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=2';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=2';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -14,26 +14,56 @@ const WEEKS_13 = [
 const STRESS_LIST = [
   { id: 'ref', nom: 'Référence' },
   { id: 'delay4', nom: 'Retard clients +4S' },
-  { id: 'cadrop', nom: 'Chute CA −15%' },
-  { id: 'default', nom: 'Perte AR 8% + Avance AP' },
+  { id: 'cadrop', nom: 'Chute CA −15 %' },
+  { id: 'default', nom: 'Perte AR 8 % + Avance AP' },
   { id: 'comb', nom: 'Stress combiné' },
 ];
+const MINUS = '−';
+
+// ==================== ICÔNES SVG UNIFIÉES (stroke 1.75) ====================
+const ICONS = {
+  sun: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41"/></svg>`,
+  moon: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`,
+  jour: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15.5 14"/></svg>`,
+  etats: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m7 14 4-4 4 3 5-6"/></svg>`,
+  treso: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2.2"/><path d="M6 12h.01M18 12h.01"/></svg>`,
+  postes: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M9 11l3 3 9-9"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>`,
+  audit: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>`,
+  search: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>`,
+  sliders: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="var(--card)"/><circle cx="15" cy="12" r="2" fill="var(--card)"/><circle cx="10" cy="18" r="2" fill="var(--card)"/></svg>`,
+  fileOut: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M12 18v-6m-3 3 3-3 3 3"/></svg>`,
+  save: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>`,
+  lock: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>`,
+  unlock: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.7"/></svg>`,
+  edit: `<svg class="w-3 h-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  info: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="12" y1="16" x2="12" y2="12"/><circle cx="12" cy="8.5" r="0.5" fill="currentColor"/></svg>`,
+  close: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>`,
+  chevLeft: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg>`,
+  chevRight: `<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg>`,
+  upload: `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>`,
+  sparkle: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="m12 3 1.9 5.8L20 10.7l-6.1 1.9L12 18.5l-1.9-5.9L4 10.7l6.1-1.9Z"/></svg>`,
+  check: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>`,
+  arrowRight: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>`,
+  down: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>`,
+  refresh: `<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><polyline points="21 3 21 8 16 8"/></svg>`,
+};
+
 const PILLARS = [
-  { id: 'jour', lbl: 'Vue Jour', icon: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 15"/></svg>' },
-  { id: 'etats', lbl: 'États & Ratios', icon: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 14l4-4 3 3 5-6"/></svg>' },
-  { id: 'treso', lbl: 'Trésorerie 13S', icon: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="6" width="20" height="12" rx="2"/><circle cx="12" cy="12" r="2"/></svg>' },
-  { id: 'postes', lbl: 'Postes à Suivre', icon: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>' },
-  { id: 'audit', lbl: 'Données & Audit', icon: '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>' },
+  { id: 'jour', lbl: 'Vue Jour', mob: 'Jour', icon: 'jour' },
+  { id: 'etats', lbl: 'États & Ratios', mob: 'États', icon: 'etats' },
+  { id: 'treso', lbl: 'Trésorerie 13S', mob: '13S', icon: 'treso' },
+  { id: 'postes', lbl: 'Postes à Suivre', mob: 'Fiscal', icon: 'postes', badge: true },
+  { id: 'audit', lbl: 'Données & Audit', mob: 'Audit', icon: 'audit' },
 ];
 
 const ui = {
   ws: null,
+  sbCollapsed: localStorage.getItem('menara_sb_collapsed') === '1',
   activePillar: 'etats',
   prevPillar: 'etats',
   fullPilotes: false,
   pilotesOpen: false,
   pilotesPaneTab: 'scenarios',
-  mobileRibbonOpen: false,
   granularity: 'annuel',
   selectedYear: 2026,
   unit: 'MDH',
@@ -41,6 +71,7 @@ const ui = {
   orgCadence: 'journalier',
   etatsTab: 'ratios',
   ratioCatFilter: 'all',
+  ratioQuery: '',
   ratioViewMode: 'categories',
   ratioSelected: ['margeEBE', 'margeNette', 'roe'],
   ratioCompareMode: 'evolution',
@@ -66,20 +97,43 @@ function fmtMoney(mad, showUnit = false) {
   else if (ui.unit === 'MDH') { n = mad / 1e6; dec = 1; }
   const neg = n < -0.0001;
   const absStr = Math.abs(n).toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
-  return `${neg ? '(' : ''}${absStr}${neg ? ')' : ''}${showUnit ? ' ' + ui.unit : ''}`;
+  return `${neg ? MINUS : ''}${absStr}${showUnit ? ' ' + ui.unit : ''}`;
 }
-function fmtPct(v, dec = 1) { return `${Number(v).toFixed(dec).replace('.', ',')} %`; }
-function fmtSignedPct(v, dec = 1) { return `${v >= 0 ? '+' : ''}${Number(v).toFixed(dec).replace('.', ',')} %`; }
+function fmtPlainInt(mad) {
+  if (mad === null || mad === undefined || isNaN(mad)) return '';
+  return Math.round(mad).toLocaleString('fr-FR');
+}
+function parseNumInput(raw) {
+  const cleaned = String(raw ?? '').replace(/[\s\u00a0\u202f]/g, '').replace(',', '.').replace(MINUS, '-');
+  if (cleaned === '') return NaN;
+  return parseFloat(cleaned);
+}
+function fmtPct(v, dec = 1) {
+  const neg = Number(v) < -0.0001;
+  return `${neg ? MINUS : ''}${Math.abs(Number(v)).toFixed(dec).replace('.', ',')} %`;
+}
+function fmtSignedPct(v, dec = 1) {
+  if (Math.abs(Number(v)) < 0.05) return `0,${'0'.repeat(dec)} %`;
+  return `${v > 0 ? '+' : MINUS}${Math.abs(Number(v)).toFixed(dec).replace('.', ',')} %`;
+}
 function escAttr(s) { return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
 function openLoi69Count() { return (ui.ws?.week_schedule || []).filter(w => w.is_loi69 && !w.is_paid).length; }
 function isReadOnly() { return ui.ws?.user?.role === 'LECTURE'; }
 function getMonthClose(idx) { return (ui.ws?.monthly_closes || []).find(c => c.month_index === idx) || null; }
 function isMonthClosed(idx) { return getMonthClose(idx)?.status === 'CLOSED'; }
+function getPackHref() {
+  const r = ui.ratioSelected.length ? ui.ratioSelected.join(',') : 'margeEBE,margeNette,roe';
+  return `/api/export/pack-conseil.html?ratios=${encodeURIComponent(r)}&mode=${encodeURIComponent(ui.ratioCompareMode)}&year=${ui.selectedYear}`;
+}
+function initialsOf(name) {
+  return String(name || 'MT').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0].toUpperCase()).join('').replace(/[^A-Z]/g, '') || 'DF';
+}
 
 function showToast(msg, isErr = false) {
   const el = document.createElement('div');
-  el.className = `toast-enter pointer-events-auto px-3.5 py-2 rounded-lg border bg-[var(--card)] text-xs font-medium shadow-sm ${isErr ? 'border-[var(--error)] text-[var(--error)]' : 'border-[var(--primary)] text-[var(--foreground)]'}`;
-  el.textContent = msg;
+  el.className = `toast-enter pointer-events-auto px-3.5 py-2.5 rounded-xl border bg-[var(--card)] text-xs font-medium flex items-center gap-2 ${isErr ? 'border-[var(--error)] text-[var(--error)]' : 'border-[var(--border)] text-[var(--foreground)]'}`;
+  el.style.boxShadow = 'var(--shadow-pop)';
+  el.innerHTML = `<span class="w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${isErr ? 'tint-error' : 'tint-success'}">${isErr ? '!' : ICONS.check}</span><span>${msg}</span>`;
   document.getElementById('toastArea').appendChild(el);
   setTimeout(() => el.remove(), 2800);
 }
@@ -110,40 +164,69 @@ function getCols() {
   return cols;
 }
 
-function subPillBar(groups, activeKey, stateKey) {
-  return `<div class="flex flex-wrap items-center gap-2 border-b border-[var(--card-border)] pb-3">${groups.map((grp, gi) => `
-    ${gi > 0 ? '<span class="hidden sm:inline-block h-5 w-px bg-[var(--border)] mx-1"></span>' : ''}
-    <div class="flex flex-wrap items-center gap-1.5">
-      ${grp.label ? `<span class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)] mr-0.5">${grp.label}</span>` : ''}
-      ${grp.items.map(([k, l]) => `<button onclick="appActions.setSubTab('${stateKey}','${k}')" class="px-3 py-1.5 rounded-lg text-xs font-semibold border whitespace-nowrap transition-colors ${
-        activeKey === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:border-[var(--border)]'
-      }">${l}</button>`).join('')}
-    </div>`).join('')}</div>`;
+function underlineTabs(items, activeKey, stateKey) {
+  return `<div class="border-b border-[var(--card-border)] flex items-center gap-5 overflow-x-auto no-scrollbar" role="tablist">
+    ${items.map(([k, l]) => `<button role="tab" aria-selected="${activeKey === k}" onclick="appActions.setSubTab('${stateKey}','${k}')" class="tab-underline ${activeKey === k ? 'active' : ''}">${l}</button>`).join('')}
+  </div>`;
 }
 
-// -------------------- HEADER, THEME & SPLIT-PANE --------------------
+// -------------------- SHELL : SIDEBAR, TOPBAR, MOBILE, THÈME --------------------
 function initTheme() {
   const saved = localStorage.getItem('menara_theme') || 'light';
   document.documentElement.setAttribute('data-theme', saved);
-  document.getElementById('btnTheme').textContent = saved === 'dark' ? '☀' : '☾';
+}
+
+function hydrateStaticIcons() {
+  const set = (id, html) => { const el = document.getElementById(id); if (el) el.innerHTML = html; };
+  const isDark = (document.documentElement.getAttribute('data-theme') || 'light') === 'dark';
+  set('btnCollapseSb', ICONS.chevLeft);
+  set('btnExpandSb', ICONS.chevRight);
+  set('btnThemeSb', isDark ? ICONS.sun : ICONS.moon);
+  set('btnThemeMob', isDark ? ICONS.sun : ICONS.moon);
+  set('icoSearchTop', ICONS.search);
+  set('icoCmdkSearch', ICONS.search);
+  set('icoPilotesMob', ICONS.sliders);
+  set('icoPackTop', ICONS.fileOut);
+  set('btnClosePilotes', ICONS.close);
+  set('btnCloseAudit', ICONS.close);
+  set('btnCloseCopilot', ICONS.close);
+  set('btnCloseModal', ICONS.close);
 }
 
 function renderNav() {
+  hydrateStaticIcons();
+  const sb = document.getElementById('sidebar');
+  if (sb) sb.classList.toggle('collapsed', ui.sbCollapsed);
+  const expRow = document.getElementById('sbExpandRow');
+  if (expRow) expRow.className = ui.sbCollapsed ? 'flex px-2 pt-2.5 justify-center' : 'hidden';
+
   const n69 = openLoi69Count();
-  const btnHtml = p => {
-    const act = !ui.fullPilotes && ui.activePillar === p.id;
-    const badge = p.id === 'postes'
-      ? `<span class="px-1.5 py-0 rounded-full text-xs font-mono font-bold ${n69 > 0 ? (act ? 'bg-[var(--card)] text-[var(--error)]' : 'tint-error border') : (act ? 'bg-[var(--card)] text-[var(--success)]' : 'tint-success border')}">${n69}</span>`
-      : '';
-    return `<button onclick="appActions.navigate('${p.id}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap border ${
-      act ? 'bg-[var(--card)] text-[var(--primary)] border-[var(--border)] shadow-sm' : 'border-transparent text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }">${p.icon}<span>${p.lbl}</span>${badge}</button>`;
-  };
-  document.getElementById('desktopNav').innerHTML = PILLARS.map(btnHtml).join('');
-  document.getElementById('mobileNav').innerHTML = PILLARS.map(btnHtml).join('');
+  const sbNav = document.getElementById('sidebarNav');
+  if (sbNav) {
+    sbNav.innerHTML = PILLARS.map(p => {
+      const act = !ui.fullPilotes && ui.activePillar === p.id;
+      return `<button onclick="appActions.navigate('${p.id}')" ${act ? 'aria-current="page"' : ''} title="${p.lbl}" class="sb-center w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-[13px] font-semibold transition-all border ${act ? 'tint-primary' : 'border-transparent hover:bg-[var(--card-subtle)]'}" style="${act ? '' : 'color:var(--muted-foreground);'}">
+        <span class="shrink-0">${ICONS[p.icon]}</span>
+        <span class="sb-hide flex-1 text-left truncate">${p.lbl}</span>
+        ${p.badge && n69 > 0 ? `<span class="sb-hide px-1.5 py-0.5 rounded-full border text-[11px] font-mono font-bold tint-error leading-none">${n69}</span>` : ''}
+      </button>`;
+    }).join('');
+  }
+
+  const mobNav = document.getElementById('mobileBottomNav');
+  if (mobNav) {
+    mobNav.innerHTML = PILLARS.map(p => {
+      const act = !ui.fullPilotes && ui.activePillar === p.id;
+      return `<button onclick="appActions.navigate('${p.id}')" ${act ? 'aria-current="page"' : ''} class="relative flex-1 py-2 min-h-[54px] flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors" style="color:${act ? 'var(--primary)' : 'var(--subtle-foreground)'};">
+        <span class="relative">${ICONS[p.icon]}${p.badge && n69 > 0 ? `<span class="absolute -top-1.5 -right-2.5 px-1 rounded-full text-[10px] font-mono font-bold leading-tight" style="background:var(--error);color:#fff;">${n69}</span>` : ''}</span>
+        <span class="leading-none">${p.mob}</span>
+      </button>`;
+    }).join('');
+  }
 
   const u = ui.ws.user;
   document.getElementById('roleUserName').textContent = u.full_name;
+  document.getElementById('roleUserInitials').textContent = initialsOf(u.full_name);
   document.getElementById('roleUserBadge').textContent = u.role;
   document.getElementById('roleUserBadgeMob').textContent = u.role;
   const ctrl = ui.ws.controls;
@@ -152,30 +235,53 @@ function renderNav() {
 }
 
 function updateControlsUI() {
-  [['A', 'annuel'], ['T', 'trimestriel'], ['M', 'mensuel']].forEach(([s, val]) => {
-    document.getElementById('btnGran' + s).className = `px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap ${
-      ui.granularity === val ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }`;
-  });
-  ['MAD', 'kMAD', 'MDH'].forEach(u => {
-    document.getElementById('btnUnit' + u.toUpperCase()).className = `px-2 py-1 rounded-md text-xs font-mono font-semibold ${
-      ui.unit === u ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }`;
-  });
-  document.getElementById('yearPills').innerHTML = YEARS.map(y => `
-    <button onclick="appActions.setYear(${y})" class="px-2 py-1 rounded-md border text-xs font-mono font-semibold whitespace-nowrap transition-colors ${
-      ui.selectedYear === y ? 'year-pill-focus' : 'bg-[var(--card)] border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }">${y}${y <= 2025 ? 'R' : 'P'}</button>`).join('');
+  const packLink = document.getElementById('topPackLink');
+  if (packLink) packLink.href = getPackHref();
 
   const scList = ui.ws.scenarios || [];
   const activeSlug = ui.ws.active_scenario.slug;
-  document.getElementById('scenarioBar').innerHTML = scList.map(s => `
-    <button onclick="appActions.activateScenario('${s.slug}')" class="px-2 py-1 rounded-md text-xs font-semibold whitespace-nowrap ${
-      s.slug === activeSlug ? 'bg-[var(--primary)] text-[var(--primary-foreground)]' : 'text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }">${s.name}</button>`).join('');
+  const closedCnt = (ui.ws.monthly_closes || []).filter(c => c.status === 'CLOSED').length;
 
-  const gLbl = ui.granularity === 'annuel' ? 'Annuel' : ui.granularity === 'trimestriel' ? 'Trim.' : 'Mensuel';
-  document.getElementById('mobileRibbonSummary').textContent = `${ui.selectedYear}${ui.selectedYear <= 2025 ? 'R' : 'P'} · ${gLbl} · ${ui.unit} · ${ui.ws.active_scenario.name}`;
+  const selUnit = `<select aria-label="Unité monétaire" onchange="appActions.setUnit(this.value)" class="topbar-select font-mono shrink-0">
+    ${['MDH', 'kMAD', 'MAD'].map(u => `<option value="${u}" ${ui.unit === u ? 'selected' : ''}>${u}</option>`).join('')}
+  </select>`;
+  const selYear = `<select aria-label="Année de référence" onchange="appActions.setYear(this.value)" class="topbar-select font-mono shrink-0">
+    ${YEARS.map(y => `<option value="${y}" ${ui.selectedYear === y ? 'selected' : ''}>${y}${y <= 2025 ? 'R' : 'P'}</option>`).join('')}
+  </select>`;
+  const selScen = `<select aria-label="Scénario actif" onchange="appActions.activateScenario(this.value)" class="topbar-select shrink-0" style="max-width:168px;">
+    ${scList.map(s => `<option value="${s.slug}" ${s.slug === activeSlug ? 'selected' : ''}>${s.name}</option>`).join('')}
+  </select>`;
+  const segGran = `<div class="inline-flex p-0.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)] shrink-0" role="group" aria-label="Granularité temporelle">
+    ${[['annuel', 'Annuel'], ['trimestriel', 'Trim.'], ['mensuel', 'Mensuel']].map(([k, l]) => `<button onclick="appActions.setGranularity('${k}')" class="px-2.5 py-1 rounded-md text-xs font-semibold transition-colors ${ui.granularity === k ? 'bg-[var(--card)] text-[var(--primary)] border border-[var(--card-border)] shadow-sm' : 'border border-transparent'}" style="${ui.granularity === k ? '' : 'color:var(--muted-foreground);'}">${l}</button>`).join('')}
+  </div>`;
+  const btnVersion = `<button onclick="appActions.openCloneModal()" title="Sauvegarder une version nommée du scénario" class="inline-flex items-center gap-1.5 px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs font-semibold shrink-0 whitespace-nowrap" style="color:var(--muted-foreground);">${ICONS.save}<span class="hidden xl:inline">Version</span></button>`;
+
+  let ctx = '';
+  let mob = '';
+  if (ui.fullPilotes) {
+    ctx = `<span class="text-xs font-semibold" style="color:var(--muted-foreground);">Atelier Pilotes · Pleine page</span><span class="h-4 w-px bg-[var(--card-border)] shrink-0"></span>${selScen}${btnVersion}`;
+  } else if (ui.activePillar === 'etats') {
+    ctx = `${segGran}${selYear}${selUnit}${selScen}${btnVersion}`;
+    mob = `<div class="flex flex-wrap items-center justify-between gap-2">${selYear}${selUnit}${selScen}</div>`;
+  } else if (ui.activePillar === 'jour') {
+    ctx = `<span class="inline-flex items-center gap-2 text-xs font-medium px-2.5 py-1 rounded-full border tint-success whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full" style="background:var(--success);"></span>AWB &amp; BCP synchronisés · ${closedCnt}/12 mois clôturés</span>${selUnit}`;
+  } else if (ui.activePillar === 'treso') {
+    ctx = `<span class="text-xs font-semibold whitespace-nowrap" style="color:var(--muted-foreground);">Horizon direct S1 → S13</span><span class="h-4 w-px bg-[var(--card-border)] shrink-0"></span>${selScen}${selUnit}`;
+  } else if (ui.activePillar === 'postes') {
+    ctx = `<span class="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-full border tint-primary whitespace-nowrap">Exercice 2026P · ${closedCnt}/12 mois clôturés</span>${selUnit}`;
+  } else {
+    const c = ui.ws.controls;
+    ctx = `<span class="inline-flex items-center gap-2 text-xs font-medium px-2.5 py-1 rounded-full border ${c.critical_failures === 0 ? 'tint-success' : 'tint-error'} whitespace-nowrap"><span class="w-1.5 h-1.5 rounded-full" style="background:${c.critical_failures === 0 ? 'var(--success)' : 'var(--error)'};"></span>Base SQLite · ${c.passed}/${c.total} contrôles OK</span>`;
+  }
+  const topCtx = document.getElementById('topbarContext');
+  if (topCtx) topCtx.innerHTML = ctx;
+
+  const mobBar = document.getElementById('mobileContextBar');
+  if (mobBar) {
+    if (mob) { mobBar.innerHTML = mob; mobBar.classList.remove('hidden'); }
+    else mobBar.classList.add('hidden');
+  }
+
   const ps = document.getElementById('paneScenLbl');
   if (ps) ps.textContent = ui.ws.active_scenario.name;
 }
@@ -189,16 +295,16 @@ function updatePilotesPaneUI() {
   pane.classList.toggle('hidden', !ui.pilotesOpen);
   bd.classList.toggle('hidden', !ui.pilotesOpen);
   btn.setAttribute('aria-checked', String(ui.pilotesOpen));
-  btn.className = `inline-flex items-center gap-2 px-2.5 sm:px-3 py-1.5 rounded-full border text-xs font-semibold transition-all whitespace-nowrap ${
-    ui.pilotesOpen ? 'tint-primary' : 'bg-[var(--card)] border-[var(--border)] text-[var(--foreground)] hover:border-[var(--primary)]'
+  btn.className = `tap-target inline-flex items-center gap-2 px-2.5 sm:px-3 h-9 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap ${
+    ui.pilotesOpen ? 'tint-primary' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--border)]'
   }`;
   if (track && thumb) {
-    track.className = `w-7 h-4 rounded-full p-0.5 flex items-center transition-colors border shrink-0 ${
-      ui.pilotesOpen ? 'bg-[var(--primary)] border-transparent justify-end' : 'bg-[var(--background)] border-[var(--border)] justify-start'
+    track.className = `hidden sm:flex w-7 h-4 rounded-full p-0.5 items-center border transition-colors shrink-0 ${
+      ui.pilotesOpen ? 'border-transparent justify-end' : 'bg-[var(--background)] border-[var(--border)] justify-start'
     }`;
-    thumb.className = `w-3 h-3 rounded-full transition-transform duration-150 ${
-      ui.pilotesOpen ? 'bg-[var(--primary-foreground)]' : 'bg-[var(--muted-foreground)]'
-    }`;
+    track.style.background = ui.pilotesOpen ? 'var(--primary)' : '';
+    thumb.className = 'w-3 h-3 rounded-full transition-transform duration-150';
+    thumb.style.background = ui.pilotesOpen ? 'var(--primary-foreground)' : 'var(--subtle-foreground)';
   }
 }
 
@@ -209,26 +315,26 @@ function renderPilotesImpact() {
   const show13 = Math.abs(imp.deltaCash13S) > 1000 && Math.abs(imp.deltaTN2026) < 1000;
   const mainVal = show13 ? imp.deltaCash13S : imp.deltaTN2026;
   const mainLbl = show13 ? 'Impact Clôture 13S (vs Central)' : 'Impact estimé Trésorerie 2026';
-  const mainCls = mainVal >= -1 ? 'text-[var(--success)]' : 'text-[var(--error)]';
-  const ebeCls = imp.deltaEBE2026 >= -1 ? 'text-[var(--success)]' : 'text-[var(--error)]';
+  const mainCol = mainVal >= -1 ? 'var(--success)' : 'var(--error)';
+  const ebeCol = imp.deltaEBE2026 >= -1 ? 'var(--success)' : 'var(--error)';
   const sv = imp.sparkTN && imp.sparkTN.some(v => Math.abs(v) > 1) ? imp.sparkTN : [1, 1.1, 1.05, 1.2, 1.3, 1.35];
   slot.innerHTML = `
     <div class="rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-2.5 flex items-center justify-between gap-2">
       <div class="min-w-0 space-y-0.5">
-        <div class="text-xs text-[var(--muted-foreground)] truncate">${mainLbl}</div>
-        <div class="text-sm font-mono font-bold tabular ${mainCls}">${mainVal >= 0 ? '+' : ''}${fmtMoney(mainVal, true)}</div>
-        <div class="text-xs text-[var(--muted-foreground)]">EBE 2026 : <strong class="font-mono ${ebeCls}">${imp.deltaEBE2026 >= 0 ? '+' : ''}${fmtMoney(imp.deltaEBE2026, true)}</strong></div>
+        <div class="text-xs truncate" style="color:var(--muted-foreground);">${mainLbl}</div>
+        <div class="text-sm font-mono font-bold tabular" style="color:${mainCol};">${mainVal >= 0 ? '+' : ''}${fmtMoney(mainVal, true)}</div>
+        <div class="text-xs" style="color:var(--muted-foreground);">EBE 2026 : <strong class="font-mono" style="color:${ebeCol};">${imp.deltaEBE2026 >= 0 ? '+' : ''}${fmtMoney(imp.deltaEBE2026, true)}</strong></div>
       </div>
-      ${sparkSVG(sv, mainVal >= -1 ? 'var(--success)' : 'var(--error)')}
+      ${sparkSVG(sv, mainCol)}
     </div>`;
 }
 
 function renderPilotesPane() {
-  const tabs = [['scenarios', 'Scénarios (5)'], ['cgnc', 'Pilotes CGNC'], ['h13s', 'Hypothèses 13S']];
+  const tabs = [['scenarios', 'Scénarios'], ['cgnc', 'Pilotes CGNC'], ['h13s', '13 Semaines']];
   document.getElementById('pilotesPaneTabs').innerHTML = tabs.map(([k, l]) =>
-    `<button onclick="appActions.setPilotesTab('${k}')" class="flex-1 py-1.5 px-2 rounded-md text-xs font-semibold border whitespace-nowrap ${
-      ui.pilotesPaneTab === k ? 'tint-primary' : 'bg-[var(--background)] border-[var(--card-border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)]'
-    }">${l}</button>`
+    `<button onclick="appActions.setPilotesTab('${k}')" class="flex-1 py-1.5 px-2 rounded-lg text-xs font-semibold border whitespace-nowrap ${
+      ui.pilotesPaneTab === k ? 'tint-primary' : 'bg-[var(--background)] border-[var(--card-border)] hover:border-[var(--border)]'
+    }" style="${ui.pilotesPaneTab === k ? '' : 'color:var(--muted-foreground);'}">${l}</button>`
   ).join('');
 
   const p = ui.ws.active_scenario.pilotes;
@@ -246,33 +352,33 @@ function renderPilotesPane() {
     ];
     body.innerHTML = `
       <div class="grid grid-cols-3 gap-1.5">
-        ${['prudent', 'central', 'ambitieux'].map(k => `<button onclick="appActions.activateScenario('${k}')" class="py-2 rounded-lg border text-xs font-semibold ${ui.ws.active_scenario.slug === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--background)] border-[var(--border)] hover:border-[var(--primary)]'}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}
+        ${['prudent', 'central', 'ambitieux'].map(k => `<button onclick="appActions.activateScenario('${k}')" class="py-2 rounded-lg border text-xs font-semibold ${ui.ws.active_scenario.slug === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--background)] border-[var(--card-border)] hover:border-[var(--border)]'}">${k[0].toUpperCase() + k.slice(1)}</button>`).join('')}
       </div>
-      <div class="space-y-3 pt-1">
+      <div class="space-y-2.5 pt-1">
         ${levers.map(l => `
-          <div class="p-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] space-y-1.5">
+          <div class="p-3 rounded-xl surface-subtle space-y-2">
             <div class="flex items-center justify-between gap-2">
               <label class="font-medium">${l.lbl}</label>
-              <div class="flex items-center gap-1">
-                <input ${ro} type="number" step="${l.step}" value="${p[l.k]}" onchange="appActions.updatePilot('${l.k}',this.value)" class="fin-num-input cell-input-bg" style="width:74px;min-width:68px;" />
-                <span class="font-mono text-[var(--muted-foreground)]">${l.unit}</span>
+              <div class="editable-chip py-0.5 px-1.5" style="width:88px;">
+                <input ${ro} type="number" step="${l.step}" value="${p[l.k]}" onchange="appActions.updatePilot('${l.k}',this.value)" class="fin-num-input" />
+                <span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">${l.unit}</span>
               </div>
             </div>
             <input ${ro} type="range" class="w-full studio-range" min="${l.min}" max="${l.max}" step="${l.step}" value="${p[l.k]}" onchange="appActions.updatePilot('${l.k}',this.value)" />
-            <div class="flex justify-between font-mono text-xs text-[var(--muted-foreground)]"><span>${l.min}${l.unit}</span><span class="font-bold text-[var(--primary)]">${p[l.k]}</span><span>${l.max}${l.unit}</span></div>
+            <div class="flex justify-between font-mono text-[11px]" style="color:var(--subtle-foreground);"><span>${l.min}${l.unit}</span><span class="font-bold" style="color:var(--primary);">${p[l.k]}${l.unit}</span><span>${l.max}${l.unit}</span></div>
           </div>`).join('')}
       </div>`;
   } else if (ui.pilotesPaneTab === 'cgnc') {
     const grp = (title, items) => `
       <div class="space-y-1.5">
-        <div class="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)] pt-1">${title}</div>
-        <div class="rounded-lg border border-[var(--card-border)] divide-y divide-[var(--card-border)] overflow-hidden">
+        <div class="text-[11px] font-bold uppercase tracking-wide pt-1" style="color:var(--subtle-foreground);">${title}</div>
+        <div class="rounded-xl border border-[var(--card-border)] divide-y divide-[var(--card-border)] overflow-hidden">
           ${items.map(([code, lbl, k, step, unit]) => `
-            <div class="flex items-center justify-between gap-2 px-2.5 py-2 bg-[var(--background)]">
-              <div class="min-w-0"><span class="font-mono text-[var(--muted-foreground)] mr-1">${code}</span><span class="font-medium">${lbl}</span></div>
-              <div class="flex items-center gap-1 shrink-0 cell-input-bg rounded px-1">
-                <input ${ro} type="number" step="${step}" value="${p[k]}" onchange="appActions.updatePilot('${k}',this.value)" class="fin-num-input" style="width:82px;min-width:70px;" />
-                <span class="font-mono text-[var(--muted-foreground)] pr-0.5">${unit}</span>
+            <div class="flex items-center justify-between gap-2 px-2.5 py-2 bg-[var(--card-subtle)]">
+              <div class="min-w-0"><span class="font-mono mr-1.5" style="color:var(--subtle-foreground);">${code}</span><span class="font-medium">${lbl}</span></div>
+              <div class="editable-chip shrink-0 py-0.5 px-1.5" style="width:104px;">
+                <input ${ro} type="number" step="${step}" value="${p[k]}" onchange="appActions.updatePilot('${k}',this.value)" class="fin-num-input" />
+                <span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">${unit}</span>
               </div>
             </div>`).join('')}
         </div>
@@ -285,18 +391,20 @@ function renderPilotesPane() {
     ].join('');
   } else {
     body.innerHTML = `
-      <div class="rounded-lg border border-[var(--card-border)] divide-y divide-[var(--card-border)] overflow-hidden">
-        <div class="flex items-center justify-between gap-2 px-2.5 py-2 bg-[var(--background)]"><span>Plancher sécurité (MAD)</span><input ${ro} type="number" step="500000" value="${h.plancher}" onchange="appActions.updateH13('plancher',null,this.value)" class="fin-num-input cell-input-bg" style="width:116px;" /></div>
-        <div class="flex items-center justify-between gap-2 px-2.5 py-2 bg-[var(--background)]"><span>Lignes AWB+BCP (MAD)</span><input ${ro} type="number" step="1000000" value="${h.ligneBancaire}" onchange="appActions.updateH13('ligneBancaire',null,this.value)" class="fin-num-input cell-input-bg" style="width:116px;" /></div>
-        <div class="flex items-center justify-between gap-2 px-2.5 py-2 bg-[var(--background)]"><span>Perte encours AR (%)</span><input ${ro} type="number" step="0.5" value="${h.perteAR}" onchange="appActions.updateH13('perteAR',null,this.value)" class="fin-num-input cell-input-bg" style="width:82px;" /></div>
+      <div class="rounded-xl border border-[var(--card-border)] divide-y divide-[var(--card-border)] overflow-hidden">
+        ${[['Plancher sécurité (MAD)', 'plancher', 500000], ['Lignes AWB+BCP (MAD)', 'ligneBancaire', 1000000], ['Perte encours AR (%)', 'perteAR', 0.5]].map(([l, k, st]) => `
+          <div class="flex items-center justify-between gap-2 px-2.5 py-2 bg-[var(--card-subtle)]">
+            <span>${l}</span>
+            <div class="editable-chip py-0.5 px-1.5" style="width:124px;"><input ${ro} type="number" step="${st}" value="${h[k]}" onchange="appActions.updateH13('${k}',null,this.value)" class="fin-num-input" /></div>
+          </div>`).join('')}
       </div>
       <div class="space-y-1.5">
-        <div class="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Ajustements Manuels S1–S13 (MAD)</div>
-        <div class="rounded-lg border border-[var(--card-border)] overflow-hidden">
-          <table class="w-full text-xs">
-            <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-1.5 px-2 text-left">Sem.</th><th class="py-1.5 px-2 text-right">(+) Enc.</th><th class="py-1.5 px-2 text-right">(−) Déc.</th></tr></thead>
-            <tbody class="divide-y divide-[var(--card-border)]">
-              ${WEEKS_13.map((w, i) => `<tr><td class="py-1 px-2 font-mono font-semibold">${w.id}</td><td class="py-0.5 px-1 cell-input-bg"><input ${ro} type="number" step="100000" value="${h.adjEnc[i]}" onchange="appActions.updateH13('adjEnc',${i},this.value)" class="fin-num-input" style="min-width:92px;" /></td><td class="py-0.5 px-1 cell-input-bg"><input ${ro} type="number" step="100000" value="${h.adjDec[i]}" onchange="appActions.updateH13('adjDec',${i},this.value)" class="fin-num-input" style="min-width:92px;" /></td></tr>`).join('')}
+        <div class="text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Ajustements Manuels S1–S13 (MAD)</div>
+        <div class="rounded-xl border border-[var(--card-border)] overflow-hidden">
+          <table class="w-full text-xs exec-table">
+            <thead><tr class="bg-[var(--card-subtle)]"><th class="py-1.5 px-2 text-left">Sem.</th><th class="py-1.5 px-2 text-right">(+) Enc.</th><th class="py-1.5 px-2 text-right">(−) Déc.</th></tr></thead>
+            <tbody>
+              ${WEEKS_13.map((w, i) => `<tr><td class="py-1 px-2 font-mono font-semibold">${w.id}</td><td class="py-1 px-1"><div class="editable-chip w-full py-0.5 px-1"><input ${ro} type="number" step="100000" value="${h.adjEnc[i]}" onchange="appActions.updateH13('adjEnc',${i},this.value)" class="fin-num-input" /></div></td><td class="py-1 px-1"><div class="editable-chip w-full py-0.5 px-1"><input ${ro} type="number" step="100000" value="${h.adjDec[i]}" onchange="appActions.updateH13('adjDec',${i},this.value)" class="fin-num-input" /></div></td></tr>`).join('')}
             </tbody>
           </table>
         </div>
@@ -319,33 +427,33 @@ function renderFullPilotes() {
   return `
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 class="text-xl font-bold tracking-tight">Atelier Pilotes &amp; Hypothèses (Pleine page)</h1>
-        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Persisté en base SQLite · Scénario : <strong>${ui.ws.active_scenario.name}</strong> · CA 2026P : ${fmtMoney(ui.ws.model['2026'].totals.ca, true)}</p>
+        <h1 class="text-[22px] font-bold tracking-tight">Atelier Pilotes &amp; Hypothèses (Pleine page)</h1>
+        <p class="text-xs mt-0.5" style="color:var(--muted-foreground);">Persisté SQLite · Scénario : <strong style="color:var(--foreground);">${ui.ws.active_scenario.name}</strong> · CA 2026P : ${fmtMoney(ui.ws.model['2026'].totals.ca, true)}</p>
       </div>
       <div class="flex gap-2">
-        <button onclick="appActions.resetScenario()" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-semibold">↺ Reset Central</button>
-        <button onclick="appActions.closeFullPilotes()" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">← Retour au cockpit</button>
+        <button onclick="appActions.resetScenario()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-xs font-semibold">Reset Central</button>
+        <button onclick="appActions.closeFullPilotes()" class="px-3.5 h-9 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">← Retour au cockpit</button>
       </div>
     </div>
     <div class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
       ${cards.map(([t, rows]) => `
-        <div class="surface-elevated rounded-xl overflow-hidden">
-          <div class="px-3.5 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase tracking-wide">${t}</div>
+        <div class="surface-elevated rounded-2xl overflow-hidden">
+          <div class="px-3.5 py-2.5 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-xs font-bold uppercase tracking-wide">${t}</div>
           <div class="divide-y divide-[var(--card-border)]">
-            ${rows.map(([c, l, k, u]) => `<div class="px-3 py-2 flex items-center justify-between gap-2 text-xs"><div class="min-w-0"><span class="font-mono text-[var(--muted-foreground)] mr-1">${c}</span><span>${l}</span></div><div class="flex items-center gap-1 cell-input-bg rounded px-1 shrink-0"><input ${ro} class="fin-num-input" style="width:94px;" type="number" step="${u === '%' ? '0.1' : '1'}" value="${p[k]}" onchange="appActions.updatePilot('${k}',this.value)" /><span class="font-mono opacity-75 pr-0.5">${u}</span></div></div>`).join('')}
+            ${rows.map(([c, l, k, u]) => `<div class="px-3 py-2 flex items-center justify-between gap-2 text-xs"><div class="min-w-0"><span class="font-mono mr-1" style="color:var(--subtle-foreground);">${c}</span><span>${l}</span></div><div class="editable-chip py-0.5 px-1.5 shrink-0" style="width:110px;"><input ${ro} class="fin-num-input" type="number" step="${u === '%' ? '0.1' : '1'}" value="${p[k]}" onchange="appActions.updatePilot('${k}',this.value)" /><span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">${u}</span></div></div>`).join('')}
           </div>
         </div>`).join('')}
     </div>
-    <div class="surface-elevated rounded-xl overflow-hidden">
-      <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between items-center gap-2 text-xs">
-        <span class="font-bold uppercase tracking-wide">Calendrier S1–S13 &amp; Ajustements Manuels (MAD)</span>
-        <span class="font-mono text-[var(--muted-foreground)]">Plancher : ${fmtMoney(h.plancher, true)} · Lignes : ${fmtMoney(h.ligneBancaire, true)}</span>
+    <div class="surface-elevated rounded-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+        <span class="font-bold text-[14px]">Calendrier S1–S13 &amp; Ajustements Manuels (MAD)</span>
+        <span class="font-mono" style="color:var(--muted-foreground);">Plancher : ${fmtMoney(h.plancher, true)} · Lignes : ${fmtMoney(h.ligneBancaire, true)}</span>
       </div>
-      <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse">
-        <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[190px]">Paramètre Hebdo</th>${WEEKS_13.map(w => `<th class="py-1.5 px-1.5 text-center font-mono whitespace-nowrap">${w.id}<div class="font-normal opacity-75">${w.d.slice(0, 5)}</div></th>`).join('')}</tr></thead>
+      <div class="overflow-x-auto"><table class="w-full exec-table border-collapse">
+        <thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2 px-3 text-left min-w-[180px]">Paramètre Hebdo</th>${WEEKS_13.map(w => `<th class="py-1.5 px-1.5 text-center font-mono">${w.id}<div class="font-normal opacity-75">${w.d.slice(0, 5)}</div></th>`).join('')}</tr></thead>
         <tbody>
-          <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-2 px-3 font-medium">(+) Ajust. encais. (MAD)</td>${h.adjEnc.map((v, i) => `<td class="cell-input-bg p-1"><input ${ro} class="fin-num-input" style="min-width:86px;" type="number" step="100000" value="${v}" onchange="appActions.updateH13('adjEnc',${i},this.value)" /></td>`).join('')}</tr>
-          <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-2 px-3 font-medium">(−) Ajust. décais. (MAD)</td>${h.adjDec.map((v, i) => `<td class="cell-input-bg p-1"><input ${ro} class="fin-num-input" style="min-width:86px;" type="number" step="100000" value="${v}" onchange="appActions.updateH13('adjDec',${i},this.value)" /></td>`).join('')}</tr>
+          <tr><td class="sticky-col bg-[var(--card)] py-2 px-3 font-medium">(+) Ajust. encais. (MAD)</td>${h.adjEnc.map((v, i) => `<td class="p-1"><div class="editable-chip w-full py-0.5 px-1"><input ${ro} class="fin-num-input" style="min-width:74px;" type="number" step="100000" value="${v}" onchange="appActions.updateH13('adjEnc',${i},this.value)" /></div></td>`).join('')}</tr>
+          <tr><td class="sticky-col bg-[var(--card)] py-2 px-3 font-medium">(−) Ajust. décais. (MAD)</td>${h.adjDec.map((v, i) => `<td class="p-1"><div class="editable-chip w-full py-0.5 px-1"><input ${ro} class="fin-num-input" style="min-width:74px;" type="number" step="100000" value="${v}" onchange="appActions.updateH13('adjDec',${i},this.value)" /></div></td>`).join('')}</tr>
         </tbody>
       </table></div>
     </div>`;
@@ -365,52 +473,48 @@ function renderJour() {
   const rPaieCount = ui.ws.recu.paie.filter(x => x !== null).length;
   const t26 = ui.ws.model['2026'].totals;
   const mJun = ui.ws.model['2026'].months[5];
+  const closedCnt = (ui.ws.monthly_closes || []).filter(c => c.status === 'CLOSED').length;
 
-  const barTot = Math.max(1, d.awb_matin + d.bcp_matin + h.ligneBancaire);
-  const wAWB = (d.awb_matin / barTot) * 100, wBCP = (d.bcp_matin / barTot) * 100, wLig = (h.ligneBancaire / barTot) * 100;
-  const filteredSched = ui.ws.week_schedule.filter(w => {
-    if (ui.jourFilter === 'out') return !w.is_in;
-    if (ui.jourFilter === 'in') return w.is_in;
-    if (ui.jourFilter === 'loi69') return w.is_loi69;
-    return true;
-  });
+  const barTot = Math.max(1, d.awb_matin + d.bcp_matin + d.caisse_matin + Math.max(0, d.lcn_remise_jour) + h.ligneBancaire);
+  const filteredSched = ui.ws.week_schedule.filter(w =>
+    ui.jourFilter === 'out' ? !w.is_in : ui.jourFilter === 'in' ? w.is_in : ui.jourFilter === 'loi69' ? w.is_loi69 : true
+  );
 
   const alerts = ui.ws.morning_alerts || [];
   const sevTint = { error: 'tint-error', warning: 'tint-warning', success: 'tint-success', primary: 'tint-primary' };
   const alertsHtml = alerts.length ? `
-    <div class="space-y-2">
+    <section class="space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Briefing Matinal 08h30 — 3 Points d'Attention DAF</h2>
-        <span class="text-xs font-mono text-[var(--muted-foreground)]">${(ui.ws.monthly_closes || []).filter(c => c.status === 'CLOSED').length}/12 mois 2026 clôturés</span>
+        <h2 class="text-xs font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Briefing Matinal 08h30 · 3 Points d'Attention</h2>
+        <span class="text-xs font-mono whitespace-nowrap" style="color:var(--subtle-foreground);">${closedCnt}/12 mois clôturés</span>
       </div>
-      <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-        ${alerts.map(a => {
-          const tcls = sevTint[a.severity] || 'tint-primary';
-          return `
-            <button onclick="appActions.handleAlertAction('${escAttr(a.action_type)}','${escAttr(a.action_target)}')" class="text-left surface-elevated rounded-2xl p-3.5 hover:border-[var(--primary)] transition-colors flex flex-col justify-between gap-2 min-w-0">
-              <div class="flex items-center justify-between gap-2">
-                <span class="px-2 py-0.5 rounded-full border text-xs font-mono font-semibold whitespace-nowrap ${tcls}">${a.badge}</span>
-                <span class="text-sm font-mono font-bold tabular whitespace-nowrap">${a.metric}</span>
-              </div>
-              <div>
-                <div class="text-xs font-bold leading-snug">${a.title}</div>
-                <div class="text-xs text-[var(--muted-foreground)] mt-0.5 leading-snug">${a.detail}</div>
-              </div>
-              <div class="text-xs font-semibold text-[var(--primary)]">${a.action_label}</div>
-            </button>`;
-        }).join('')}
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-3.5">
+        ${alerts.map(a => `
+          <button onclick="appActions.handleAlertAction('${escAttr(a.action_type)}','${escAttr(a.action_target)}')" class="text-left surface-elevated rounded-2xl p-4 hover:border-[var(--primary)] transition-colors flex flex-col justify-between gap-2.5 min-w-0 h-full">
+            <div class="flex items-center justify-between gap-2">
+              <span class="px-2 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap ${sevTint[a.severity] || 'tint-primary'}">${a.badge}</span>
+              <span class="text-sm font-mono font-bold tabular whitespace-nowrap">${a.metric}</span>
+            </div>
+            <div class="space-y-1 flex-1">
+              <div class="text-[14px] font-bold leading-snug">${a.title}</div>
+              <div class="text-xs leading-relaxed" style="color:var(--muted-foreground);">${a.detail}</div>
+            </div>
+            <div class="inline-flex items-center gap-1 text-xs font-semibold" style="color:var(--primary);">${a.action_label.replace(' →', '')} ${ICONS.arrowRight}</div>
+          </button>`).join('')}
       </div>
-    </div>` : '';
+    </section>` : '';
+
+  const tvaReg = ui.ws.active_scenario.pilotes.tvaRegime || 'Encaissement';
 
   return `
     <div class="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h1 class="text-xl sm:text-2xl font-bold tracking-tight">Vue Jour — Poste Quotidien DAF</h1>
-        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Menara Préfa Global · Pilotage cash AWB / BCP, échéances S1 et alertes réglementaires</p>
+        <h1 class="text-[22px] font-bold tracking-tight leading-tight">Vue Jour — Poste Quotidien DAF</h1>
+        <p class="text-xs mt-1" style="color:var(--muted-foreground);">Menara Préfa Global · Pilotage cash AWB / BCP, échéances S1 et alertes réglementaires</p>
       </div>
       <div class="flex gap-2">
-        <button onclick="appActions.openAddFlowModal()" class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">+ Ajouter un flux</button>
-        <button onclick="appActions.navigate('treso')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold">Plan 13S →</button>
+        <button onclick="appActions.openAddFlowModal()" class="px-3.5 h-9 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">+ Ajouter un flux</button>
+        <button onclick="appActions.navigate('treso')" class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs font-semibold">Plan 13S ${ICONS.arrowRight}</button>
       </div>
     </div>
 
@@ -420,49 +524,59 @@ function renderJour() {
       <div class="lg:col-span-7 surface-elevated rounded-2xl p-4 sm:p-5 space-y-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <div class="text-xs font-semibold uppercase tracking-wide text-[var(--muted-foreground)]">Position Cash Consolidée (AWB + BCP + Caisse)</div>
-            <div class="text-2xl sm:text-3xl font-bold tabular tracking-tight mt-1">${fmtMoney(soldeSoir, true)}</div>
-            <div class="text-xs text-[var(--muted-foreground)] mt-1">Liquidité incl. lignes : <strong class="font-mono text-[var(--foreground)]">${fmtMoney(liqTot, true)}</strong> · Reste S1 : <strong class="font-mono ${varS1 >= 0 ? 'text-[var(--success)]' : 'text-[var(--error)]'}">${varS1 >= 0 ? '+' : ''}${fmtMoney(varS1, true)}</strong></div>
+            <div class="text-xs font-semibold" style="color:var(--muted-foreground);">Position Cash Consolidée (AWB + BCP + Caisse + LCN)</div>
+            <div class="text-[28px] font-bold font-mono tabular tracking-tight mt-1 leading-none">${fmtMoney(soldeSoir, true)}</div>
+            <div class="text-xs mt-1.5" style="color:var(--muted-foreground);">Liquidité incl. lignes : <strong class="font-mono" style="color:var(--foreground);">${fmtMoney(liqTot, true)}</strong> · Reste S1 : <strong class="font-mono" style="color:${varS1 >= 0 ? 'var(--success)' : 'var(--error)'};">${varS1 >= 0 ? '+' : ''}${fmtMoney(varS1, true)}</strong></div>
           </div>
-          <button onclick="appActions.navigate('treso')" class="text-left p-2.5 rounded-xl border ${p13.lowCash < h.plancher ? 'tint-error' : 'tint-success'} min-w-[148px]">
-            <div class="text-xs opacity-85">Point Bas 13S (${p13.lowWeek})</div>
+          <button onclick="appActions.navigate('treso')" class="text-left px-3 py-2 rounded-xl border ${p13.lowCash < h.plancher ? 'tint-error' : 'tint-success'} min-w-[148px]">
+            <div class="text-xs opacity-90">Point Bas 13S (${p13.lowWeek})</div>
             <div class="text-sm font-mono font-bold tabular mt-0.5">${fmtMoney(p13.lowCash, true)}</div>
           </button>
         </div>
-        <div class="space-y-1.5">
-          <div class="h-3 rounded-full overflow-hidden flex bg-[var(--background)] border border-[var(--card-border)]">
-            <div style="width:${wAWB}%;background:var(--chart-1);"></div>
-            <div style="width:${wBCP}%;background:var(--chart-2);"></div>
-            <div style="width:${wLig}%;background:color-mix(in srgb, var(--chart-3) 65%, transparent);"></div>
+
+        <div class="space-y-2">
+          <div class="h-3 rounded-full overflow-hidden flex bg-[var(--background)]">
+            <div style="width:${(d.awb_matin / barTot) * 100}%;background:var(--chart-1);" title="AWB"></div>
+            <div style="width:${(d.bcp_matin / barTot) * 100}%;background:var(--chart-2);" title="BCP"></div>
+            <div style="width:${(d.caisse_matin / barTot) * 100}%;background:var(--subtle-foreground);" title="Caisse"></div>
+            <div style="width:${(Math.max(0, d.lcn_remise_jour) / barTot) * 100}%;background:var(--chart-4);" title="LCN"></div>
+            <div style="width:${(h.ligneBancaire / barTot) * 100}%;background:var(--chart-3);opacity:0.8;" title="Lignes confirmées"></div>
           </div>
-          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--muted-foreground)]">
+          <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs" style="color:var(--muted-foreground);">
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--chart-1);"></span>AWB ${fmtMoney(d.awb_matin, true)}</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--chart-2);"></span>BCP ${fmtMoney(d.bcp_matin, true)}</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--subtle-foreground);"></span>Caisse ${fmtMoney(d.caisse_matin, true)}</span>
+            <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--chart-4);"></span>LCN ${fmtMoney(d.lcn_remise_jour, true)}</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-sm" style="background:var(--chart-3);"></span>Lignes ${fmtMoney(h.ligneBancaire, true)}</span>
           </div>
         </div>
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
-          ${[['AWB Matin (MAD)', 'awb_matin', 100000], ['BCP Matin (MAD)', 'bcp_matin', 100000], ['Caisse Usine', 'caisse_matin', 10000], ['LCN du Jour (+)', 'lcn_remise_jour', 100000]].map(([lbl, k, st]) => `
-            <label class="p-2 rounded-lg border border-[var(--card-border)] cell-input-bg block">
-              <span class="block text-xs text-[var(--muted-foreground)] truncate">${lbl}</span>
-              <input ${ro} type="number" step="${st}" value="${d[k]}" onchange="appActions.updateDaily('${k}',this.value)" class="fin-num-input mt-0.5 pl-0" style="text-align:left;min-width:0;" />
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 pt-1">
+          ${[['AWB Matin', 'awb_matin'], ['BCP Matin', 'bcp_matin'], ['Caisse Usine', 'caisse_matin'], ['LCN du Jour (+)', 'lcn_remise_jour']].map(([lbl, k]) => `
+            <label class="space-y-1 block">
+              <span class="text-xs font-medium block truncate" style="color:var(--muted-foreground);">${lbl}</span>
+              <div class="editable-chip w-full">
+                <input ${ro} type="text" inputmode="numeric" value="${fmtPlainInt(d[k])}" onchange="appActions.updateDaily('${k}',this.value)" class="fin-num-input text-left" aria-label="${lbl} en DH" />
+                <span class="text-[11px] font-mono shrink-0" style="color:var(--subtle-foreground);">DH</span>
+                <span class="edit-ico">${ICONS.edit}</span>
+              </div>
             </label>`).join('')}
         </div>
       </div>
 
       <div class="lg:col-span-5 surface-elevated rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-2">
-        <div class="flex items-center justify-between"><h2 class="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Radar Postes à Suivre</h2><button onclick="appActions.navigate('postes')" class="text-xs font-semibold text-[var(--primary)] hover:underline">Tout voir →</button></div>
+        <div class="flex items-center justify-between"><h2 class="text-[14px] font-bold">Radar Postes à Suivre</h2><button onclick="appActions.navigate('postes')" class="text-xs font-semibold hover:underline" style="color:var(--primary);">Tout voir →</button></div>
         <div class="divide-y divide-[var(--card-border)] flex-1">
           ${[
             ['cnss', 'CNSS Damancom', `Échéance le 10 · ${rPaieCount}/12 reçus`, fmtMoney(mJun.s6174 + mJun.tfp + mJun.cotSal, true), 'tint-success', 'OK'],
-            ['tva', 'TVA (SIMPL)', `Échéance le 20 · ${rTvaCount}/12 reçus`, fmtMoney(mJun.tvaNette, true), 'tint-primary', ui.ws.active_scenario.pilotes.tvaRegime.slice(0, 4)],
+            ['tva', 'TVA (SIMPL)', `Échéance le 20 · ${rTvaCount}/12 reçus`, fmtMoney(mJun.tvaNette, true), 'tint-primary', tvaReg],
             ['loi69', 'Loi 69-21 (Délais)', n69 > 0 ? `${n69} facture${n69 > 1 ? 's' : ''} à risque · ${fmtMoney(exp69, true)}` : 'Toutes les factures S1 réglées', n69 > 0 ? `Amende ~${fmtMoney(exp69 * 0.0385, true)}` : '0 DH', n69 > 0 ? 'tint-error' : 'tint-success', `${n69} alerte${n69 > 1 ? 's' : ''}`],
-            ['is', 'IS & CSS (LF 50-25)', `RNF 2026P : ${fmtMoney(t26.rnf, true)} (${Math.round(t26.tauxIS * 100)}%)`, `Acompte ${fmtMoney(ui.ws.model['2025'].totals.isDu * 0.25, true)}`, t26.rnf >= 100e6 ? 'tint-warning' : 'tint-primary', t26.rnf >= 100e6 ? '≥100M' : '<100M'],
+            ['is', 'IS & CSS (LF 50-25)', `RNF 2026P : ${fmtMoney(t26.rnf, true)} (${Math.round(t26.tauxIS * 100)} %)`, `Acompte ${fmtMoney(ui.ws.model['2025'].totals.isDu * 0.25, true)}`, t26.rnf >= 100e6 ? 'tint-warning' : 'tint-primary', t26.rnf >= 100e6 ? 'Seuil ≥ 100M' : '< 100M'],
           ].map(([tab, title, sub, val, bcls, blbl]) => `
-            <button onclick="appActions.jumpPoste('${tab}')" class="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--background)] px-2 -mx-2 rounded-lg transition-colors">
+            <button onclick="appActions.jumpPoste('${tab}')" class="w-full py-2.5 flex items-center justify-between gap-3 text-left hover:bg-[var(--card-subtle)] px-2 -mx-2 rounded-lg transition-colors">
               <div class="min-w-0">
-                <div class="text-xs font-bold flex items-center gap-2"><span>${title}</span><span class="px-1.5 py-0 rounded text-xs font-mono border ${bcls}">${blbl}</span></div>
-                <div class="text-xs text-[var(--muted-foreground)] truncate mt-0.5">${sub}</div>
+                <div class="flex flex-wrap items-center gap-1.5 text-[13px] font-semibold"><span>${title}</span><span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border whitespace-nowrap ${bcls}">${blbl}</span></div>
+                <div class="text-xs mt-0.5" style="color:var(--muted-foreground);">${sub}</div>
               </div>
               <div class="text-xs font-mono font-bold tabular whitespace-nowrap shrink-0">${val}</div>
             </button>`).join('')}
@@ -472,44 +586,62 @@ function renderJour() {
 
     <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
       <div class="lg:col-span-8 surface-elevated rounded-2xl overflow-hidden min-w-0">
-        <div class="px-4 py-3 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--background)]">
-          <h2 class="text-xs font-bold uppercase tracking-wide">Échéancier Opérationnel S1 (Pointage Persisté)</h2>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2 bg-[var(--card-subtle)]">
+          <h2 class="text-[14px] font-bold">Échéancier Opérationnel S1</h2>
           <div class="flex flex-wrap gap-1">
-            ${[['tous', 'Tous'], ['out', 'Décaissements'], ['in', 'Encaissements'], ['loi69', 'Loi 69-21']].map(([k, l]) => `<button onclick="appActions.setSubTab('jourFilter','${k}')" class="px-2.5 py-1 rounded-md border text-xs font-semibold ${ui.jourFilter === k ? 'tint-primary' : 'bg-[var(--card)] border-[var(--card-border)] text-[var(--muted-foreground)]'}">${l}</button>`).join('')}
+            ${[['tous', 'Tous'], ['out', 'Décaissements'], ['in', 'Encaissements'], ['loi69', 'Loi 69-21']].map(([k, l]) => `<button onclick="appActions.setSubTab('jourFilter','${k}')" class="px-2.5 h-8 mob-chip-tap rounded-lg border text-xs font-semibold ${ui.jourFilter === k ? 'tint-primary' : 'bg-[var(--card)] border-[var(--card-border)]'}" style="${ui.jourFilter === k ? '' : 'color:var(--muted-foreground);'}">${l}</button>`).join('')}
           </div>
         </div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[600px]">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Date</th><th class="py-2 px-3 text-left">Tiers / Organisme</th><th class="py-2 px-3 text-left">Nature</th><th class="py-2 px-2 text-center">Banque</th><th class="py-2 px-3 text-right">Montant (${ui.unit})</th><th class="py-2 px-3 text-center">Action</th></tr></thead>
+        <!-- Desktop table -->
+        <div class="hidden sm:block overflow-x-auto"><table class="w-full exec-table border-collapse">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Date</th><th class="py-2.5 px-3 text-left">Tiers / Organisme</th><th class="py-2.5 px-3 text-left">Nature</th><th class="py-2.5 px-2 text-center">Banque</th><th class="py-2.5 px-3 text-right">Montant (${ui.unit})</th><th class="py-2.5 px-4 text-right">Pointage</th></tr></thead>
           <tbody>
             ${filteredSched.map(w => `
-              <tr class="border-b border-[var(--card-border)] last:border-0 ${w.is_paid ? 'opacity-60' : ''} hover:bg-[var(--background)]">
-                <td class="py-2 px-3 font-mono whitespace-nowrap">${w.due_date}</td>
-                <td class="py-2 px-3 font-semibold">${w.tiers} ${w.is_loi69 && !w.is_paid ? `<span class="ml-1 px-1.5 py-0 rounded border tint-error font-mono text-xs">${w.anciennete}</span>` : ''}</td>
-                <td class="py-2 px-3 text-[var(--muted-foreground)]">${w.nature}</td>
-                <td class="py-2 px-2 text-center font-mono font-semibold">${w.banque}</td>
-                <td class="py-2 px-3 text-right font-mono tabular font-bold ${w.is_in ? 'text-[var(--success)]' : ''}">${w.is_in ? '+' : '−'}${fmtMoney(w.montant)}</td>
-                <td class="py-1.5 px-3 text-center"><button onclick="appActions.toggleSchedule(${w.id})" class="px-2.5 py-1 rounded-md border text-xs font-semibold whitespace-nowrap ${w.is_paid ? 'tint-success' : 'border-[var(--primary)] text-[var(--primary)] hover:bg-[var(--background)]'}">${w.is_paid ? '✓ Pointé' : 'Pointer'}</button></td>
+              <tr class="${w.is_paid ? 'opacity-55' : 'hover:bg-[var(--card-subtle)]'}">
+                <td class="py-2.5 px-4 font-mono whitespace-nowrap">${w.due_date}</td>
+                <td class="py-2.5 px-3 font-semibold">${w.tiers} ${w.is_loi69 && !w.is_paid ? `<span class="ml-1 px-1.5 py-0.5 rounded-full border tint-error font-mono text-[11px]">${w.anciennete}</span>` : ''}</td>
+                <td class="py-2.5 px-3" style="color:var(--muted-foreground);">${w.nature}</td>
+                <td class="py-2.5 px-2 text-center font-mono font-semibold">${w.banque}</td>
+                <td class="py-2.5 px-3 text-right font-mono tabular font-bold" style="color:${w.is_in ? 'var(--success)' : 'var(--foreground)'};">${w.is_in ? '+' : MINUS}${fmtMoney(w.montant)}</td>
+                <td class="py-1.5 px-4 text-right"><button onclick="appActions.toggleSchedule(${w.id})" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg border text-xs font-semibold whitespace-nowrap ${w.is_paid ? 'tint-success' : 'border-[var(--primary)] hover:bg-[var(--card-subtle)]'}" style="${w.is_paid ? '' : 'color:var(--primary);'}">${w.is_paid ? `${ICONS.check} Pointé` : 'Pointer'}</button></td>
               </tr>`).join('')}
           </tbody>
         </table></div>
+        <!-- Mobile cards -->
+        <div class="sm:hidden divide-y divide-[var(--card-border)]">
+          ${filteredSched.map(w => `
+            <div class="p-3.5 space-y-2 ${w.is_paid ? 'opacity-60' : ''}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="font-semibold text-[13px]">${w.tiers}</div>
+                  <div class="text-xs mt-0.5" style="color:var(--muted-foreground);">${w.due_date} · ${w.banque} · ${w.nature}</div>
+                </div>
+                <div class="font-mono font-bold text-sm tabular shrink-0" style="color:${w.is_in ? 'var(--success)' : 'var(--foreground)'};">${w.is_in ? '+' : MINUS}${fmtMoney(w.montant, true)}</div>
+              </div>
+              <div class="flex items-center justify-between gap-2">
+                ${w.is_loi69 && !w.is_paid ? `<span class="px-2 py-0.5 rounded-full border text-xs font-semibold tint-error">Loi 69-21 · ${w.anciennete}</span>` : '<span></span>'}
+                <button onclick="appActions.toggleSchedule(${w.id})" class="mob-chip-tap px-3.5 rounded-lg border text-xs font-semibold ${w.is_paid ? 'tint-success' : 'border-[var(--primary)]'}" style="${w.is_paid ? '' : 'color:var(--primary);'}">${w.is_paid ? 'Pointé' : 'Pointer'}</button>
+              </div>
+            </div>`).join('')}
+        </div>
       </div>
 
       <div class="lg:col-span-4 surface-elevated rounded-2xl overflow-hidden flex flex-col">
-        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] space-y-2">
-          <div class="flex items-center justify-between"><h2 class="text-xs font-bold uppercase tracking-wide">Cadence DAF</h2><button onclick="appActions.openAddTaskModal()" class="text-xs font-semibold text-[var(--primary)] hover:underline">+ Tâche</button></div>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] space-y-2">
+          <div class="flex items-center justify-between"><h2 class="text-[14px] font-bold">Cadence DAF</h2><button onclick="appActions.openAddTaskModal()" class="text-xs font-semibold hover:underline" style="color:var(--primary);">+ Tâche</button></div>
           <div class="flex gap-1">
-            ${[['journalier', 'Jour'], ['mensuel', 'Mois'], ['trimestriel', 'Trim.'], ['annuel', 'An']].map(([k, l]) => `<button onclick="appActions.setSubTab('orgCadence','${k}')" class="flex-1 py-1 rounded-md border text-xs font-semibold ${ui.orgCadence === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)] text-[var(--muted-foreground)]'}">${l}</button>`).join('')}
+            ${[['journalier', 'Jour'], ['mensuel', 'Mois'], ['trimestriel', 'Trim.'], ['annuel', 'An']].map(([k, l]) => `<button onclick="appActions.setSubTab('orgCadence','${k}')" class="flex-1 h-8 mob-chip-tap rounded-lg border text-xs font-semibold ${ui.orgCadence === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)]'}" style="${ui.orgCadence === k ? '' : 'color:var(--muted-foreground);'}">${l}</button>`).join('')}
           </div>
         </div>
         <div class="divide-y divide-[var(--card-border)] flex-1">
           ${(ui.ws.org_tasks[ui.orgCadence] || []).map(t => `
-            <div class="p-3 flex items-start justify-between gap-2 text-xs hover:bg-[var(--background)]">
+            <div class="p-3 flex items-start justify-between gap-2 text-xs hover:bg-[var(--card-subtle)]">
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5"><span class="font-mono font-bold text-[var(--primary)]">${t.echeance}</span><span class="text-[var(--muted-foreground)]">· ${t.pole}</span></div>
+                <div class="flex items-center gap-1.5"><span class="font-mono font-bold" style="color:var(--primary);">${t.echeance}</span><span style="color:var(--subtle-foreground);">· ${t.pole}</span></div>
                 <div class="font-medium mt-0.5 leading-snug">${t.tache}</div>
-                <div class="text-[var(--muted-foreground)] mt-0.5">${t.responsable}</div>
+                <div class="mt-0.5" style="color:var(--muted-foreground);">${t.responsable}</div>
               </div>
-              <button onclick="appActions.cycleTask(${t.id})" class="px-2 py-0.5 rounded-md border text-xs font-semibold shrink-0 whitespace-nowrap ${t.statut === 'Validé' ? 'tint-success' : t.statut === 'En cours' ? 'tint-warning' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">${t.statut}</button>
+              <button onclick="appActions.cycleTask(${t.id})" class="px-2 py-1 mob-chip-tap rounded-lg border text-xs font-semibold shrink-0 whitespace-nowrap ${t.statut === 'Validé' ? 'tint-success' : t.statut === 'En cours' ? 'tint-warning' : 'border-[var(--card-border)]'}" style="${t.statut === 'À faire' ? 'color:var(--muted-foreground);' : ''}">${t.statut}</button>
             </div>`).join('')}
         </div>
       </div>
@@ -523,81 +655,127 @@ function renderEtats() {
   const prevY = model[String(YEARS[Math.max(0, YEARS.indexOf(y) - 1)])];
   const dCA = y === 2024 ? rY.growthCA : ((tY.ca - prevY.totals.ca) / prevY.totals.ca) * 100;
   const dEBE = y === 2024 ? 0.6 : rY.margeEBE - prevY.ratios.margeEBE;
+  const closedCnt = (ui.ws.monthly_closes || []).filter(c => c.status === 'CLOSED').length;
 
+  const ebeNeutral = Math.abs(dEBE) < 0.05;
   const kpiStrip = `
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <section class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
       ${[
-        ['Chiffre d\'Affaires HT', fmtMoney(tY.ca, true), `${fmtSignedPct(dCA)} vs N-1`, dCA >= 0 ? 'tint-success' : 'tint-error', YEARS.map(x => model[String(x)].totals.ca), 'var(--chart-1)', 'CPC!712', 'CA HT = 712100 + 712200 + 7124', 'scenarios'],
-        ['Marge EBE (EBITDA)', fmtPct(rY.margeEBE), `${dEBE >= 0 ? '+' : ''}${dEBE.toFixed(1)} pt · ${fmtMoney(tY.ebe)}`, dEBE >= 0 ? 'tint-success' : 'tint-warning', YEARS.map(x => model[String(x)].ratios.margeEBE), 'var(--chart-2)', 'ESG!EBE', 'Marge EBE = EBE / CA HT', 'cgnc'],
-        ['Rentabilité (ROE)', fmtPct(rY.roe), `ROCE ${fmtPct(rY.roce)}`, rY.roe >= 15 ? 'tint-success' : 'tint-warning', YEARS.map(x => model[String(x)].ratios.roe), 'var(--chart-1)', 'RATIO!ROE', 'ROE = RN / Capitaux Propres · ROCE = EBIT(1−IS)/Cap. Employés', 'cgnc'],
-        ['Cycle Cash (BFR)', `${Math.round(rY.ccc)} j`, `RN ${fmtMoney(tY.rn, true)}`, rY.ccc <= 65 ? 'tint-success' : 'tint-warning', YEARS.map(x => model[String(x)].ratios.ccc), rY.ccc <= 65 ? 'var(--chart-2)' : 'var(--chart-3)', 'RATIO!CCC', 'CCC = DSO Clients + DIO Stocks − DPO Fournisseurs', 'cgnc'],
+        ["Chiffre d'affaires HT", fmtMoney(tY.ca, true), `${fmtSignedPct(dCA)} vs N−1`, Math.abs(dCA) < 0.05 ? 'tint-neutral' : dCA >= 0 ? 'tint-success' : 'tint-error', YEARS.map(x => model[String(x)].totals.ca), 'var(--chart-1)', 'CPC!712', 'CA HT = 712100 + 712200 + 7124', 'scenarios'],
+        ['Marge EBE (EBITDA)', fmtPct(rY.margeEBE), `${ebeNeutral ? '0,0 pt' : `${dEBE > 0 ? '+' : MINUS}${Math.abs(dEBE).toFixed(1).replace('.', ',')} pt`} · ${fmtMoney(tY.ebe)}`, ebeNeutral ? 'tint-neutral' : dEBE > 0 ? 'tint-success' : 'tint-warning', YEARS.map(x => model[String(x)].ratios.margeEBE), 'var(--chart-2)', 'ESG!EBE', 'Marge EBE = EBE / CA HT', 'cgnc'],
+        ['Rentabilité (ROE)', fmtPct(rY.roe), `ROCE ${fmtPct(rY.roce)}`, rY.roe >= 15 ? 'tint-success' : 'tint-warning', YEARS.map(x => model[String(x)].ratios.roe), 'var(--chart-3)', 'RATIO!ROE', 'ROE = RN / Capitaux Propres · ROCE = EBIT(1−IS)/Cap. Employés', 'cgnc'],
+        ['Cycle Cash (BFR)', `${Math.round(rY.ccc)} j`, `RN ${fmtMoney(tY.rn, true)}`, rY.ccc <= 65 ? 'tint-success' : 'tint-warning', YEARS.map(x => model[String(x)].ratios.ccc), 'var(--chart-4)', 'RATIO!CCC', 'CCC = DSO Clients + DIO Stocks − DPO Fournisseurs', 'cgnc'],
       ].map(([lbl, val, sub, bcls, series, color, ref, fx, ptab]) => `
-        <button onclick="appActions.inspectCell('${ref}','${escAttr(lbl)} (${y})','${escAttr(val)}','${escAttr(fx)}','${ptab}')" class="text-left surface-elevated rounded-2xl p-3.5 hover:border-[var(--primary)] transition-colors flex flex-col justify-between gap-2 min-w-0">
-          <div class="text-xs font-semibold text-[var(--muted-foreground)] truncate">${lbl} <span class="font-mono">${y}${y <= 2025 ? 'R' : 'P'}</span></div>
-          <div class="text-xl xl:text-2xl font-bold font-mono tabular tracking-tight whitespace-nowrap">${val}</div>
-          <div class="flex items-center justify-between gap-2 min-w-0">
-            <span class="inline-block px-2 py-0.5 rounded-full border text-xs font-mono font-semibold whitespace-nowrap ${bcls}">${sub}</span>
-            <div class="shrink-0 w-14 overflow-hidden">${sparkSVG(series, color)}</div>
+        <button onclick="appActions.inspectCell('${ref}','${escAttr(lbl)} (${y})','${escAttr(val)}','${escAttr(fx)}','${ptab}')" class="text-left surface-elevated rounded-2xl p-4 hover:border-[var(--primary)] transition-colors flex flex-col justify-between gap-2 min-w-0">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold truncate" style="color:var(--muted-foreground);">${lbl} · ${y}${y <= 2025 ? 'R' : 'P'}</span>
+            <span style="color:var(--subtle-foreground);">${ICONS.info}</span>
+          </div>
+          <div class="text-[26px] leading-none font-bold font-mono tabular tracking-tight whitespace-nowrap">${val}</div>
+          <div class="flex items-center justify-between gap-2 min-w-0 pt-0.5">
+            <span class="inline-flex px-2 py-0.5 rounded-full border text-xs font-mono font-semibold whitespace-nowrap ${bcls}">${sub}</span>
+            ${sparkSVG(series, color)}
           </div>
         </button>`).join('')}
-    </div>`;
+    </section>`;
 
-  const tabs = subPillBar([
-    { label: 'Analyse', items: [['ratios', 'Ratios & Comparateur'], ['budget', 'Budget vs Réel'], ['reconcil', 'Réconciliation'], ['cloture', 'Clôture Mensuelle']] },
-    { label: 'États CGNC', items: [['cpc', 'CPC (Dépliable)'], ['bilan', 'Bilan CGNC'], ['esg', 'ESG'], ['tfr', 'TFR'], ['etic', 'ETIC (16 tab.)']] },
+  const tabs = underlineTabs([
+    ['ratios', 'Ratios & Comparateur'],
+    ['cpc', 'CPC Dépliable'],
+    ['bilan', 'Bilan'],
+    ['esg', 'ESG'],
+    ['tfr', 'TFR'],
+    ['etic', 'ETIC (16)'],
+    ['budget', 'Budget vs Réel'],
+    ['reconcil', 'Réconciliation'],
+    ['cloture', `Clôture (${closedCnt}/12)`],
   ], ui.etatsTab, 'etatsTab');
+
+  const showLegend = ['budget', 'reconcil', 'cloture'].includes(ui.etatsTab);
 
   let content = '';
   if (ui.etatsTab === 'ratios') {
     const structMax = Math.max(1, Math.abs(tY.fr), Math.abs(tY.bfg), Math.abs(tY.tn)) * 1.15;
-    const levClamped = Math.min(1, Math.max(0.03, Math.max(0, rY.levier) / 3.0));
-    const arcLen = 175.93, dashLen = (levClamped * arcLen).toFixed(1);
-    const levColor = rY.levier < 2.5 ? 'var(--chart-2)' : 'var(--error)';
-    const eqBox = (lbl, val, tok, plain = false) => `
-      <div class="rounded-xl px-1.5 py-2 text-center border flex-1 min-w-0" style="${plain ? 'background:var(--background);border-color:var(--border);' : `background:color-mix(in srgb, ${tok} 14%, var(--card));border-color:color-mix(in srgb, ${tok} 45%, transparent);`}">
-        <div class="text-xs text-[var(--muted-foreground)] whitespace-nowrap truncate">${lbl}</div>
-        <div class="text-sm font-mono font-bold tabular mt-0.5 whitespace-nowrap" style="color:${plain ? 'var(--foreground)' : tok};">${val}</div>
-      </div>`;
+    // Finition #2 : Barre linéaire graduée Levier DN / EBE (sans paradoxe d'arc 100% plein !)
+    const lev = Number(rY.levier);
+    const minL = -1.0, maxL = 3.0, spanL = maxL - minL;
+    const pctAt = v => Math.max(0, Math.min(100, ((v - minL) / spanL) * 100));
+    const zeroPct = pctAt(0);
+    const covPct = pctAt(2.5);
+    const valPct = pctAt(lev);
+    const fillLeft = Math.min(zeroPct, valPct);
+    const fillW = Math.max(1.5, Math.abs(valPct - zeroPct));
+    const levCol = lev < 0 ? 'var(--success)' : lev < 2.5 ? 'var(--chart-1)' : 'var(--error)';
+    const levBadge = lev < 0
+      ? `<span class="px-2 py-0.5 rounded-full border text-xs font-semibold tint-success whitespace-nowrap">Cash net positif</span>`
+      : lev < 2.5
+      ? `<span class="px-2 py-0.5 rounded-full border text-xs font-semibold tint-primary whitespace-nowrap">Covenant OK</span>`
+      : `<span class="px-2 py-0.5 rounded-full border text-xs font-semibold tint-error whitespace-nowrap">Alerte ≥ 2,50×</span>`;
+
     const topCharts = ui.ratioViewMode === 'compare' ? '' : `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div class="lg:col-span-6 xl:col-span-7 surface-elevated rounded-2xl p-4 overflow-hidden min-w-0">
-          <div class="flex flex-wrap justify-between items-center gap-2 mb-2">
-            <h2 class="text-xs font-bold uppercase tracking-wide">Trajectoire CA, EBE &amp; Marges (${ui.granularity === 'annuel' ? '2024–2028' : ui.selectedYear})</h2>
-            <span class="text-xs font-mono text-[var(--muted-foreground)]">Unité : ${ui.unit}</span>
+        <div class="lg:col-span-7 surface-elevated rounded-2xl p-4 sm:p-5 overflow-hidden min-w-0">
+          <div class="flex flex-wrap justify-between items-center gap-2 mb-1">
+            <h2 class="text-[14px] font-bold tracking-tight">Trajectoire CA, EBE &amp; Marges (${ui.granularity === 'annuel' ? '2024–2028' : ui.selectedYear})</h2>
+            <span class="text-xs font-mono" style="color:var(--subtle-foreground);">Unité : ${ui.unit} · Survoler</span>
           </div>
-          <div class="overflow-x-auto">${renderComboChartSVG(getCols(), fmtMoney)}</div>
+          <div class="overflow-x-auto">${renderComboChartSVG(getCols(), fmtMoney, ui.unit)}</div>
         </div>
-        <div class="lg:col-span-6 xl:col-span-5 surface-elevated rounded-2xl p-4 space-y-4 min-w-0">
+
+        <div class="lg:col-span-5 surface-elevated rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
           <div class="flex flex-wrap items-center justify-between gap-2">
-            <h2 class="text-xs font-bold uppercase tracking-wide">Diagnostic BFR &amp; Covenants (${y})</h2>
-            <button onclick="appActions.openPilotesTab('cgnc')" class="text-xs font-semibold text-[var(--primary)] hover:underline whitespace-nowrap">Ajuster →</button>
+            <h2 class="text-[14px] font-bold tracking-tight">Diagnostic BFR &amp; Covenants (${y})</h2>
+            <button onclick="appActions.openPilotesTab('cgnc')" class="text-xs font-semibold hover:underline whitespace-nowrap" style="color:var(--primary);">Ajuster BFR →</button>
           </div>
-          <div class="flex items-center gap-1 text-xs">
-            ${eqBox('DSO', `${Math.round(rY.dso)} j`, 'var(--chart-2)')}
-            <span class="font-mono font-bold text-[var(--muted-foreground)] shrink-0">+</span>
-            ${eqBox('DIO', `${Math.round(rY.dio)} j`, 'var(--chart-1)')}
-            <span class="font-mono font-bold text-[var(--muted-foreground)] shrink-0">−</span>
-            ${eqBox('DPO', `${Math.round(rY.dpo)} j`, 'var(--chart-3)')}
-            <span class="font-mono font-bold text-[var(--muted-foreground)] shrink-0">=</span>
-            ${eqBox('BFR', `${Math.round(rY.ccc)} j`, 'var(--foreground)', true)}
-          </div>
-          <div class="grid grid-cols-1 sm:grid-cols-12 gap-3 pt-2 border-t border-[var(--card-border)] items-center">
-            <div class="sm:col-span-7 space-y-2 text-xs min-w-0">
-              ${[['FR (Fonds roul.)', tY.fr, 'var(--chart-1)'], ['BFG', tY.bfg, 'var(--chart-3)'], ['Tréso. Nette', tY.tn, tY.tn >= 0 ? 'var(--chart-2)' : 'var(--error)']].map(([l, v, c]) => `
-                <div class="space-y-0.5">
-                  <div class="flex justify-between gap-2"><span class="whitespace-nowrap">${l}</span><span class="font-mono font-bold tabular whitespace-nowrap">${fmtMoney(v, true)}</span></div>
-                  <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${Math.min(100, Math.max(4, (Math.abs(v) / structMax) * 100))}%;background:${c};"></div></div>
-                </div>`).join('')}
+
+          <div class="grid grid-cols-[1fr_auto_1fr_auto_1fr_auto_1fr] items-center gap-1.5 text-center">
+            <div class="rounded-xl py-2.5 px-1 border" style="background:color-mix(in srgb,var(--chart-2) 11%,var(--card));border-color:color-mix(in srgb,var(--chart-2) 32%,transparent);">
+              <div class="text-xs" style="color:var(--muted-foreground);">DSO</div>
+              <div class="text-sm font-mono font-bold mt-0.5" style="color:var(--chart-2);">${Math.round(rY.dso)} j</div>
             </div>
-            <div class="sm:col-span-5 flex flex-col items-center justify-center text-center">
-              <div class="text-xs font-semibold text-[var(--muted-foreground)] mb-1">Levier DN / EBE</div>
-              <svg viewBox="0 0 160 98" class="w-36 h-auto" role="img" aria-label="Jauge levier DN sur EBE">
-                <path d="M 24 78 A 56 56 0 0 1 136 78" fill="none" stroke="var(--card-border)" stroke-width="11" stroke-linecap="round"/>
-                <path d="M 24 78 A 56 56 0 0 1 136 78" fill="none" stroke="${levColor}" stroke-width="11" stroke-linecap="round" stroke-dasharray="${dashLen} ${arcLen}"/>
-                <line x1="121" y1="54" x2="135" y2="46" stroke="var(--foreground)" stroke-width="2"/>
-                <text x="80" y="72" text-anchor="middle" font-size="18" font-weight="700" fill="var(--foreground)">${rY.levier.toFixed(2).replace('.', ',')}×</text>
-                <text x="80" y="92" text-anchor="middle" font-size="12" fill="${rY.levier < 2.5 ? 'var(--success)' : 'var(--error)'}">max 2,5× · ${rY.levier < 2.5 ? 'OK' : 'Alerte'}</text>
-              </svg>
+            <span class="font-mono font-bold text-sm" style="color:var(--muted-foreground);">+</span>
+            <div class="rounded-xl py-2.5 px-1 border" style="background:color-mix(in srgb,var(--chart-1) 11%,var(--card));border-color:color-mix(in srgb,var(--chart-1) 32%,transparent);">
+              <div class="text-xs" style="color:var(--muted-foreground);">DIO</div>
+              <div class="text-sm font-mono font-bold mt-0.5" style="color:var(--chart-1);">${Math.round(rY.dio)} j</div>
+            </div>
+            <span class="font-mono font-bold text-sm" style="color:var(--muted-foreground);">−</span>
+            <div class="rounded-xl py-2.5 px-1 border" style="background:color-mix(in srgb,var(--chart-3) 11%,var(--card));border-color:color-mix(in srgb,var(--chart-3) 32%,transparent);">
+              <div class="text-xs" style="color:var(--muted-foreground);">DPO</div>
+              <div class="text-sm font-mono font-bold mt-0.5" style="color:var(--chart-3);">${Math.round(rY.dpo)} j</div>
+            </div>
+            <span class="font-mono font-bold text-sm" style="color:var(--muted-foreground);">=</span>
+            <div class="rounded-xl py-2.5 px-1 border border-[var(--border)] bg-[var(--card-subtle)]">
+              <div class="text-xs" style="color:var(--muted-foreground);">BFR</div>
+              <div class="text-sm font-mono font-bold mt-0.5">${Math.round(rY.ccc)} j</div>
+            </div>
+          </div>
+
+          <div class="space-y-2.5 pt-3 border-t border-[var(--card-border)]">
+            ${[['FR (Fonds de roul.)', tY.fr, 'var(--chart-1)'], ['BFG (Besoin exploit.)', tY.bfg, 'var(--chart-3)'], ['Trésorerie Nette', tY.tn, tY.tn >= 0 ? 'var(--chart-2)' : 'var(--error)']].map(([l, v, c]) => `
+              <div class="space-y-1">
+                <div class="flex justify-between gap-2 text-xs"><span style="color:var(--muted-foreground);">${l}</span><span class="font-mono font-semibold tabular">${fmtMoney(v, true)}</span></div>
+                <div class="h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full transition-all duration-200" style="width:${Math.min(100, Math.max(4, (Math.abs(v) / structMax) * 100))}%;background:${c};"></div></div>
+              </div>`).join('')}
+          </div>
+
+          <div class="pt-3 border-t border-[var(--card-border)] space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-xs font-semibold" style="color:var(--muted-foreground);">Levier DN / EBE</span>
+                <span class="text-base font-mono font-bold tabular">${lev < 0 ? MINUS : ''}${Math.abs(lev).toFixed(2).replace('.', ',')}×</span>
+              </div>
+              ${levBadge}
+            </div>
+            <div class="relative h-3 rounded-full bg-[var(--background)] border border-[var(--card-border)] overflow-visible">
+              <div class="absolute top-0 bottom-0 rounded-full transition-all duration-200" style="left:${fillLeft.toFixed(1)}%;width:${fillW.toFixed(1)}%;background:${levCol};"></div>
+              <div class="absolute -top-1 -bottom-1 w-0.5" style="left:${zeroPct.toFixed(1)}%;background:var(--foreground);" title="Zéro (dette nette = 0)"></div>
+              <div class="absolute -top-1 -bottom-1 w-0.5" style="left:${covPct.toFixed(1)}%;background:var(--error);" title="Covenant bancaire max 2,50×"></div>
+              <div class="absolute top-1/2 -translate-y-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full border-2 border-[var(--card)] shadow" style="left:${valPct.toFixed(1)}%;background:${levCol};"></div>
+            </div>
+            <div class="flex justify-between text-[11px] font-mono" style="color:var(--subtle-foreground);">
+              <span>Cash net (−1,0×)</span>
+              <span>0×</span>
+              <span style="color:var(--error);">Max 2,50×</span>
             </div>
           </div>
         </div>
@@ -606,13 +784,13 @@ function renderEtats() {
   } else if (ui.etatsTab === 'cpc') {
     const cols = getCols();
     const row = (lbl, key, opts = {}) => {
-      const cls = opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'border-b border-[var(--card-border)] hover:bg-[var(--background)]';
-      const indent = opts.child ? 'pl-8 text-[var(--muted-foreground)]' : 'px-3';
+      const cls = opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'hover:bg-[var(--card-subtle)]';
+      const indent = opts.child ? 'pl-9' : 'px-4';
       const sign = opts.neg ? -1 : 1;
-      const chev = opts.group ? `<button onclick="appActions.toggleExp('${opts.group}')" class="font-mono text-[var(--primary)] mr-1.5 w-3 inline-block">${ui.expanded[opts.group] ? '▾' : '▸'}</button>` : '';
-      return `<tr class="${cls}"><td class="sticky-col ${opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'bg-[var(--card)]'} py-1.5 ${indent} whitespace-nowrap">${chev}${opts.code ? `<span class="font-mono opacity-65 mr-1.5">${opts.code}</span>` : ''}${lbl}</td>${cols.map(c => { const v = sign * c.get(key); return `<td onclick="appActions.inspectCell('CPC!${opts.code || key}','${escAttr(lbl)} (${c.label})','${escAttr(fmtMoney(v, true))}','${escAttr(opts.fx || 'Agrégat CGNC v2 calculé côté serveur')}','cgnc')" class="fin-cell-btn py-1.5 px-2.5 text-right font-mono tabular whitespace-nowrap ${v < 0 ? 'text-[var(--error)]' : ''} ${c.isTotal && !opts.total ? 'bg-[var(--background)] font-semibold' : ''}">${fmtMoney(v)}</td>`; }).join('')}</tr>`;
+      const chev = opts.group ? `<button onclick="appActions.toggleExp('${opts.group}')" class="font-mono mr-1.5 w-3 inline-block" style="color:var(--primary);">${ui.expanded[opts.group] ? '▾' : '▸'}</button>` : '';
+      return `<tr class="${cls}"><td class="sticky-col ${opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'bg-[var(--card)]'} py-2 ${indent} whitespace-nowrap" style="${opts.child ? 'color:var(--muted-foreground);' : ''}">${chev}${opts.code ? `<span class="font-mono text-xs mr-1.5" style="color:var(--subtle-foreground);">${opts.code}</span>` : ''}${lbl}</td>${cols.map(c => { const v = sign * c.get(key); return `<td onclick="appActions.inspectCell('CPC!${opts.code || key}','${escAttr(lbl)} (${c.label})','${escAttr(fmtMoney(v, true))}','${escAttr(opts.fx || 'Agrégat CGNC v2 calculé côté serveur')}','cgnc')" class="fin-cell-btn py-2 px-2.5 text-right font-mono tabular whitespace-nowrap ${c.isTotal && !opts.total ? 'bg-[var(--card-subtle)] font-semibold' : ''}" style="${v < 0 ? 'color:var(--error);' : ''}">${fmtMoney(v)}</td>`; }).join('')}</tr>`;
     };
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold uppercase">Compte de Produits et Charges (CGNC) — ${ui.unit}</span><span class="font-mono text-[var(--success)]">Contrôle CPC ↔ Comptes C2 : 0.00 DH</span></div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[200px] sm:min-w-[270px]">Poste / Compte CGNC</th>${cols.map(c => `<th class="py-2 px-2.5 text-right whitespace-nowrap ${c.isFocus ? 'year-pill-focus' : c.isTotal ? 'bg-[var(--card)]' : ''}">${c.label}<div class="font-mono font-normal opacity-75">${c.tag}</div></th>`).join('')}</tr></thead><tbody>
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold text-[14px]">Compte de Produits et Charges (CGNC) — ${ui.unit}</span><span class="font-mono font-semibold" style="color:var(--success);">Contrôle CPC ↔ Comptes C2 : 0,00 DH</span></div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse"><thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2.5 px-4 text-left min-w-[200px] sm:min-w-[270px]">Poste / Compte CGNC</th>${cols.map(c => `<th class="py-2 px-2.5 text-right ${c.isFocus ? 'year-pill-focus' : c.isTotal ? 'bg-[var(--card-subtle)]' : ''}">${c.label}<div class="font-mono font-normal opacity-75">${c.tag}</div></th>`).join('')}</tr></thead><tbody>
       ${row('Ventes biens & services', 'ca', { sub: true, group: 'ventes', code: '712', fx: '712100 + 712200 + 7124' })}
       ${ui.expanded.ventes ? row('Produits finis préfabriqués', 'v7121', { child: true, code: '712100' }) + row('Chutes et rebuts', 'v7122', { child: true, code: '712200' }) + row('Pose et montage chantier', 'v7124', { child: true, code: '7124' }) : ''}
       ${row('Achats consommés matières', 'achats', { neg: true, sub: true, group: 'achats', code: '612', fx: '61211+61212+61213+61219' })}
@@ -634,47 +812,47 @@ function renderEtats() {
   } else if (ui.etatsTab === 'bilan') {
     const yCols = YEARS.map(yr => ({ yr, label: `${yr}`, tag: yr <= 2025 ? 'RÉEL' : 'PROJ.', get: k => model[String(yr)].totals[k] }));
     const eqMax = Math.max(0, ...YEARS.map(yr => Math.abs(model[String(yr)].totals.eqCheck)));
-    const bRow = (lbl, k, cls = '') => `<tr class="${cls || 'border-b border-[var(--card-border)] hover:bg-[var(--background)]'}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-1.5 px-3 whitespace-nowrap">${lbl}</td>${yCols.map(c => `<td class="py-1.5 px-3 text-right font-mono tabular whitespace-nowrap ${c.yr === y ? 'font-semibold' : ''}">${fmtMoney(c.get(k))}</td>`).join('')}</tr>`;
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold uppercase">Bilan CGNC Synthétique (2024–2028 · ${ui.unit})</span><span class="font-mono font-bold text-[var(--success)]">Contrôle Actif − Passif = ${eqMax < 0.01 ? '0.00' : eqMax.toFixed(2)} DH</span></div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[680px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[235px]">Masse Bilan</th>${yCols.map(c => `<th class="py-2 px-3 text-right ${c.yr === y ? 'year-pill-focus' : ''}">${c.label} <span class="font-normal opacity-75">${c.tag}</span></th>`).join('')}</tr></thead><tbody>
-      <tr class="row-section"><td colspan="6" class="py-1 px-3">ACTIF</td></tr>
+    const bRow = (lbl, k, cls = '') => `<tr class="${cls || 'hover:bg-[var(--card-subtle)]'}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-2 px-4 whitespace-nowrap">${lbl}</td>${yCols.map(c => `<td class="py-2 px-3 text-right font-mono tabular whitespace-nowrap ${c.yr === y ? 'font-semibold' : ''}">${fmtMoney(c.get(k))}</td>`).join('')}</tr>`;
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold text-[14px]">Bilan CGNC Synthétique (2024–2028 · ${ui.unit})</span><span class="font-mono font-bold" style="color:var(--success);">Contrôle Actif − Passif = ${eqMax < 0.01 ? '0,00' : eqMax.toFixed(2).replace('.', ',')} DH</span></div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[680px]"><thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2.5 px-4 text-left min-w-[235px]">Masse Bilan</th>${yCols.map(c => `<th class="py-2.5 px-3 text-right ${c.yr === y ? 'year-pill-focus' : ''}">${c.label} <span class="font-normal opacity-75">${c.tag}</span></th>`).join('')}</tr></thead><tbody>
+      <tr class="row-section"><td colspan="6" class="py-1.5 px-4">Actif</td></tr>
       ${bRow('Actif immobilisé net (Cl. 2)', 'immobNet')}${bRow('Stocks (Cl. 31)', 'stocks')}${bRow('Clients & créances (Cl. 34)', 'clients')}${bRow('Trésorerie-Actif (Cl. 51)', 'tnActif')}${bRow('TOTAL ACTIF NET', 'totalActif', 'row-total')}
-      <tr class="row-section"><td colspan="6" class="py-1 px-3">PASSIF</td></tr>
+      <tr class="row-section"><td colspan="6" class="py-1.5 px-4">Passif</td></tr>
       ${bRow('Capitaux propres (Cl. 11)', 'cp')}${bRow('Provisions durables (Cl. 15)', 'provDur')}${bRow('Dettes de financement (Cl. 14)', 'dettesFin')}${bRow('FINANCEMENT PERMANENT', 'finPerm', 'row-subtotal')}${bRow('Fournisseurs (4411/4413)', 'fourn')}${bRow('Dettes fiscales & sociales (444/445)', 'dettesFisc')}${bRow('Trésorerie-Passif (Cl. 55)', 'tresPassif')}${bRow('TOTAL PASSIF NET', 'totalActif', 'row-total')}
     </tbody></table></div></div>`;
   } else if (ui.etatsTab === 'esg') {
     const cols = getCols();
-    const eRow = (lbl, k, opts = {}) => `<tr class="${opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'border-b border-[var(--card-border)]'}"><td class="sticky-col ${opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'bg-[var(--card)]'} py-1.5 px-3 whitespace-nowrap">${lbl}</td>${cols.map(c => `<td class="py-1.5 px-2.5 text-right font-mono tabular whitespace-nowrap">${fmtMoney((opts.neg ? -1 : 1) * c.get(k))}</td>`).join('')}</tr>`;
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">État des Soldes de Gestion (ESG — ${ui.unit})</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[235px]">Solde Intermédiaire</th>${cols.map(c => `<th class="py-2 px-2.5 text-right whitespace-nowrap">${c.label}</th>`).join('')}</tr></thead><tbody>${eRow('Production de l\'exercice', 'ca', { sub: true })}${eRow('Consommation achats', 'achats', { neg: true })}${eRow('Services externes', 'externes', { neg: true })}${eRow('VALEUR AJOUTÉE (VA)', 'va', { sub: true })}${eRow('Impôts et taxes', 'impotsTax', { neg: true })}${eRow('Charges de personnel', 'personnel', { neg: true })}${eRow('EXCÉDENT BRUT D\'EXPLOITATION (EBE)', 'ebe', { total: true })}${eRow('CAPACITÉ D\'AUTOFINANCEMENT (CAF)', 'caf', { sub: true })}</tbody></table></div></div>`;
+    const eRow = (lbl, k, opts = {}) => `<tr class="${opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : ''}"><td class="sticky-col ${opts.total ? 'row-total' : opts.sub ? 'row-subtotal' : 'bg-[var(--card)]'} py-2 px-4 whitespace-nowrap">${lbl}</td>${cols.map(c => `<td class="py-2 px-2.5 text-right font-mono tabular whitespace-nowrap">${fmtMoney((opts.neg ? -1 : 1) * c.get(k))}</td>`).join('')}</tr>`;
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">État des Soldes de Gestion (ESG — ${ui.unit})</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse"><thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2.5 px-4 text-left min-w-[235px]">Solde Intermédiaire</th>${cols.map(c => `<th class="py-2.5 px-2.5 text-right">${c.label}</th>`).join('')}</tr></thead><tbody>${eRow('Production de l\'exercice', 'ca', { sub: true })}${eRow('Consommation achats', 'achats', { neg: true })}${eRow('Services externes', 'externes', { neg: true })}${eRow('VALEUR AJOUTÉE (VA)', 'va', { sub: true })}${eRow('Impôts et taxes', 'impotsTax', { neg: true })}${eRow('Charges de personnel', 'personnel', { neg: true })}${eRow('EXCÉDENT BRUT D\'EXPLOITATION (EBE)', 'ebe', { total: true })}${eRow('CAPACITÉ D\'AUTOFINANCEMENT (CAF)', 'caf', { sub: true })}</tbody></table></div></div>`;
   } else if (ui.etatsTab === 'tfr') {
     const yCols = YEARS.map(yr => ({ yr, label: `${yr}`, get: k => model[String(yr)].totals[k] }));
-    const r = (l, k, c = '') => `<tr class="${c || 'border-b border-[var(--card-border)]'}"><td class="py-2 px-3 whitespace-nowrap">${l}</td>${yCols.map(x => `<td class="py-2 px-3 text-right font-mono tabular ${x.yr === y ? 'font-semibold' : ''}">${fmtMoney(x.get(k))}</td>`).join('')}</tr>`;
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold uppercase">TFR — Synthèse des Masses (${ui.unit})</span><span class="font-mono font-bold text-[var(--success)]">FR − BFG − TN = ${Math.abs(tY.tfrCheck) < 0.01 ? '0.00' : tY.tfrCheck.toFixed(2)} DH</span></div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[600px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Agrégat</th>${yCols.map(x => `<th class="py-2 px-3 text-right ${x.yr === y ? 'year-pill-focus' : ''}">${x.label}</th>`).join('')}</tr></thead><tbody>${r('Financement Permanent', 'finPerm')}${r('Actif Immobilisé Net', 'immobNet')}${r('FONDS DE ROULEMENT (FR)', 'fr', 'row-subtotal')}${r('Actif Circulant HT', 'acHT')}${r('Passif Circulant HT', 'passifCirc')}${r('BESOIN DE FINANCEMENT GLOBAL (BFG)', 'bfg', 'row-subtotal')}${r('TRÉSORERIE NETTE (FR − BFG)', 'tn', 'row-total')}</tbody></table></div></div>`;
+    const r = (l, k, c = '') => `<tr class="${c}"><td class="py-2.5 px-4 whitespace-nowrap">${l}</td>${yCols.map(x => `<td class="py-2.5 px-3 text-right font-mono tabular ${x.yr === y ? 'font-semibold' : ''}">${fmtMoney(x.get(k))}</td>`).join('')}</tr>`;
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold text-[14px]">TFR — Synthèse des Masses (${ui.unit})</span><span class="font-mono font-bold" style="color:var(--success);">FR − BFG − TN = ${Math.abs(tY.tfrCheck) < 0.01 ? '0,00' : tY.tfrCheck.toFixed(2).replace('.', ',')} DH</span></div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[600px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Agrégat</th>${yCols.map(x => `<th class="py-2.5 px-3 text-right ${x.yr === y ? 'year-pill-focus' : ''}">${x.label}</th>`).join('')}</tr></thead><tbody>${r('Financement Permanent', 'finPerm')}${r('Actif Immobilisé Net', 'immobNet')}${r('FONDS DE ROULEMENT (FR)', 'fr', 'row-subtotal')}${r('Actif Circulant HT', 'acHT')}${r('Passif Circulant HT', 'passifCirc')}${r('BESOIN DE FINANCEMENT GLOBAL (BFG)', 'bfg', 'row-subtotal')}${r('TRÉSORERIE NETTE (FR − BFG)', 'tn', 'row-total')}</tbody></table></div></div>`;
   } else if (ui.etatsTab === 'etic') {
     const list = [['A1', 'Méthodes d\'évaluation', 'Saisie'], ['A2', 'Dérogations', 'Saisie'], ['A3', 'Changements méthodes', 'Saisie'], ['B2', 'Immobilisations', 'Auto'], ['B2 bis', 'Amortissements', 'Auto'], ['B4', 'Provisions', 'Auto'], ['B5', 'Créances & B5 bis', 'Auto'], ['B6', 'Dettes & B6 bis', 'Auto'], ['B9', 'Sûretés & Cautions BTP', 'Saisie+Auto'], ['B11', 'Charges à répartir', 'Saisie'], ['B12', 'Détail CPC', 'Auto'], ['B14', 'Passage fiscal (IS)', 'Auto'], ['C1', 'Capital social', 'Saisie'], ['C2', 'Affectation résultats', 'Auto'], ['C3', 'Résultats 3 ans', 'Auto'], ['C5', 'Effectifs (Paie)', 'Auto']];
-    content = `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4"><div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2">${list.map(([c, t, ty]) => `<button onclick="appActions.setSubTab('eticCode','${c}')" class="text-left p-2.5 rounded-xl border text-xs transition-colors ${ui.eticCode === c ? 'tint-primary font-semibold' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--border)]'}"><div class="flex justify-between font-mono"><span>${c}</span><span class="opacity-70">${ty}</span></div><div class="mt-0.5 truncate">${t}</div></button>`).join('')}</div><div class="lg:col-span-5 surface-elevated rounded-2xl p-5 text-xs space-y-3"><div class="font-mono font-bold text-sm text-[var(--primary)]">Tableau ETIC ${ui.eticCode}</div><p class="text-[var(--muted-foreground)] leading-relaxed">Alimenté par le moteur serveur CGNC v2 (Bilan, CPC, IS B14, Paie C5). Contrôles d'intégrité à <strong>0.00 DH</strong>.</p><a href="/api/export/pack-conseil.html" target="_blank" class="inline-block px-3.5 py-2 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold hover:border-[var(--primary)]">↗ Ouvrir Pack Conseil Imprimable</a></div></div>`;
+    content = `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4"><div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2">${list.map(([c, t, ty]) => `<button onclick="appActions.setSubTab('eticCode','${c}')" class="text-left p-2.5 rounded-xl border text-xs transition-colors ${ui.eticCode === c ? 'tint-primary font-semibold' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--border)]'}"><div class="flex justify-between font-mono"><span>${c}</span><span class="opacity-70">${ty}</span></div><div class="mt-0.5 truncate">${t}</div></button>`).join('')}</div><div class="lg:col-span-5 surface-elevated rounded-2xl p-5 text-xs space-y-3"><div class="font-mono font-bold text-sm" style="color:var(--primary);">Tableau ETIC ${ui.eticCode}</div><p class="leading-relaxed" style="color:var(--muted-foreground);">Alimenté par le moteur serveur CGNC v2 (Bilan, CPC, IS B14, Paie C5). Contrôles d'intégrité à <strong>0,00 DH</strong>.</p><a href="${getPackHref()}" target="_blank" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] font-semibold hover:border-[var(--primary)]">${ICONS.fileOut} Ouvrir Pack Conseil</a></div></div>`;
   } else if (ui.etatsTab === 'budget') {
     const b = ui.ws.active_scenario.budget_2026, t26 = model['2026'].totals;
     const rows = [['Chiffre d\'affaires HT', 'ca', t26.ca], ['Achats consommés (612)', 'mat', t26.achats], ['Charges externes (613/614)', 'ext', t26.externes], ['Charges personnel (617)', 'pers', t26.personnel], ['EBE / EBITDA', 'ebe', t26.ebe], ['Résultat net', 'rn', t26.rn], ['Trésorerie nette', 'tn', t26.tn]];
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Budget 2026 vs Modèle Actif (Persisté SQLite · MAD)</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[600px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Rubrique</th><th class="py-2 px-3 text-right">Modèle 2026P</th><th class="py-2 px-3 text-right cell-input-bg">Budget Validé (MAD)</th><th class="py-2 px-3 text-right">Écart (${ui.unit})</th><th class="py-2 px-3 text-right">Écart %</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const bv = Number(b[k] || 0); const d = mod - bv; const pct = bv ? (d / bv) * 100 : 0; return `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-medium">${l}</td><td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(mod)}</td><td class="py-1 px-2 cell-input-bg text-right"><input ${ro} class="fin-num-input" style="max-width:130px;" type="number" step="500000" value="${bv}" onchange="appActions.updateBudget('${k}',this.value)" /></td><td class="py-2 px-3 text-right font-mono tabular font-semibold">${fmtMoney(d)}</td><td class="py-2 px-3 text-right font-mono tabular ${Math.abs(pct) > 10 ? 'text-[var(--warning)]' : ''}">${pct >= 0 ? '+' : ''}${pct.toFixed(1)}%</td></tr>`; }).join('')}</tbody></table></div></div>`;
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Budget 2026 vs Modèle Actif (MAD)</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[620px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Rubrique</th><th class="py-2.5 px-3 text-right">Modèle 2026P</th><th class="py-2.5 px-3 text-right">Budget Validé (MAD)</th><th class="py-2.5 px-3 text-right">Écart (${ui.unit})</th><th class="py-2.5 px-4 text-right">Écart %</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const bv = Number(b[k] || 0); const d = mod - bv; const pct = bv ? (d / bv) * 100 : 0; return `<tr class="hover:bg-[var(--card-subtle)]"><td class="py-2.5 px-4 font-medium">${l}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(mod)}</td><td class="py-1.5 px-2 text-right"><div class="editable-chip" style="width:142px;"><input ${ro} class="fin-num-input" type="text" inputmode="numeric" value="${fmtPlainInt(bv)}" onchange="appActions.updateBudget('${k}',this.value)" /><span class="edit-ico">${ICONS.edit}</span></div></td><td class="py-2.5 px-3 text-right font-mono tabular font-semibold">${fmtMoney(d)}</td><td class="py-2.5 px-4 text-right font-mono tabular" style="color:${Math.abs(pct) > 10 ? 'var(--warning)' : 'var(--foreground)'};">${fmtSignedPct(pct)}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   } else if (ui.etatsTab === 'cloture') {
     content = renderClotureMensuelle();
   } else {
     const rec = ui.ws.active_scenario.reconcil;
     const rows = [['CA HT 2025', 'ca25', model['2025'].totals.ca], ['Résultat Net 2025', 'rn25', model['2025'].totals.rn], ['Trésorerie Nette 31/12/2025', 'tn25', model['2025'].totals.tn], ['CA HT 2024', 'ca24', model['2024'].totals.ca]];
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Réconciliation Modèle vs États Officiels Déposés (MAD)</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[540px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Rubrique</th><th class="py-2 px-3 text-right">Modèle (MAD)</th><th class="py-2 px-3 text-right cell-input-bg">Officiel Déposé</th><th class="py-2 px-3 text-right">Écart</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const raw = rec[k] || ''; const num = parseFloat(raw); const has = !isNaN(num); const diff = has ? mod - num : null; return `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-medium">${l}</td><td class="py-2 px-3 text-right font-mono tabular">${Math.round(mod).toLocaleString('fr-FR')}</td><td class="py-1 px-2 cell-input-bg text-right"><input ${ro} class="fin-num-input" style="max-width:140px;" type="number" step="1000" value="${raw}" placeholder="À saisir" onchange="appActions.updateReconcil('${k}',this.value)" /></td><td class="py-2 px-3 text-right font-mono tabular ${has && Math.abs(diff) > 1000 ? 'text-[var(--error)] font-bold' : 'text-[var(--success)]'}">${has ? Math.round(diff).toLocaleString('fr-FR') : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Réconciliation Modèle vs États Officiels Déposés (MAD)</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[540px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Rubrique</th><th class="py-2.5 px-3 text-right">Modèle (MAD)</th><th class="py-2.5 px-3 text-right">Officiel Déposé</th><th class="py-2.5 px-4 text-right">Écart</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const raw = rec[k] || ''; const num = parseNumInput(raw); const has = !isNaN(num); const diff = has ? mod - num : null; return `<tr><td class="py-2.5 px-4 font-medium">${l}</td><td class="py-2.5 px-3 text-right font-mono tabular">${Math.round(mod).toLocaleString('fr-FR')}</td><td class="py-1.5 px-2 text-right"><div class="editable-chip" style="width:146px;"><input ${ro} class="fin-num-input" type="text" value="${raw}" placeholder="À saisir" onchange="appActions.updateReconcil('${k}',this.value)" /><span class="edit-ico">${ICONS.edit}</span></div></td><td class="py-2.5 px-4 text-right font-mono tabular font-semibold" style="color:${has && Math.abs(diff) > 1000 ? 'var(--error)' : 'var(--success)'};">${has ? Math.round(diff).toLocaleString('fr-FR') : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   }
 
-  const packHref = `/api/export/pack-conseil.html?ratios=${encodeURIComponent(ui.ratioSelected.join(','))}&mode=${encodeURIComponent(ui.ratioCompareMode)}&year=${ui.selectedYear}`;
   return `
     <div class="flex flex-wrap items-end justify-between gap-2">
       <div>
-        <h1 class="text-xl sm:text-2xl font-bold tracking-tight">États de Synthèse &amp; Ratios</h1>
-        <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Menara Préfa Global · Scénario <strong>${ui.ws.active_scenario.name}</strong> · Cliquez une cellule pour audit CGNC</p>
+        <h1 class="text-[22px] font-bold tracking-tight leading-tight">États de Synthèse &amp; Ratios</h1>
+        <p class="text-xs mt-1" style="color:var(--muted-foreground);">Menara Préfa Global · Scénario <strong style="color:var(--foreground);">${ui.ws.active_scenario.name}</strong> · Cliquez une carte ou un ratio pour son interprétation DAF</p>
       </div>
-      <div class="flex gap-2">
-        <a href="${packHref}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold">↗ Pack Conseil</a>
-        <button onclick="appActions.openPilotesTab('cgnc')" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold">⚙ Simuler un pilote</button>
-      </div>
+      ${showLegend ? `<span class="hidden sm:inline-flex items-center gap-2.5 text-xs px-2.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card)]" style="color:var(--muted-foreground);">
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-dashed" style="border-color:var(--primary);background:color-mix(in srgb,var(--primary) 12%,transparent);"></span>Saisie</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-[var(--card-border)] bg-[var(--card-subtle)]"></span>Formule</span>
+        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-dashed" style="border-color:var(--success);background:color-mix(in srgb,var(--success) 12%,transparent);"></span>Reçu</span>
+      </span>` : ''}
     </div>
     ${kpiStrip}${tabs}${content}`;
 }
@@ -694,13 +872,12 @@ function renderClotureMensuelle() {
     <div class="space-y-4">
       <div class="surface-elevated rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
-          <div class="text-xs font-bold uppercase tracking-wide flex items-center gap-2">
+          <div class="text-[14px] font-bold flex items-center gap-2">
             <span>Clôture &amp; Gel Mensuel 2026</span>
-            <span class="px-2 py-0.5 rounded-full border tint-primary font-mono">${closedCnt}/12 mois clôturés</span>
+            <span class="px-2 py-0.5 rounded-full border tint-primary font-mono text-xs">${closedCnt}/12 clôturés</span>
           </div>
-          <p class="text-xs text-[var(--muted-foreground)] mt-0.5">Les mois clôturés sont figés dans SQLite : les simulations de l'Atelier Pilotes n'impactent que les mois ouverts, et les Reçus TVA/Paie sont verrouillés (HTTP 409).</p>
+          <p class="text-xs mt-0.5" style="color:var(--muted-foreground);">Les mois clôturés sont figés dans SQLite : les simulations Pilotes n'impactent que les mois ouverts, et les Reçus TVA/Paie sont verrouillés (HTTP 409).</p>
         </div>
-        <a href="/api/export/pack-conseil.html?ratios=${encodeURIComponent(ui.ratioSelected.join(','))}&mode=${encodeURIComponent(ui.ratioCompareMode)}&year=${ui.selectedYear}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--primary)] text-[var(--primary)] bg-[var(--card)] hover:bg-[var(--background)] text-xs font-semibold">↗ Voir dans Pack Conseil</a>
       </div>
 
       <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
@@ -711,48 +888,42 @@ function renderClotureMensuelle() {
             const active = idx === selIdx;
             const mm = (closed && c.snapshot && c.snapshot.ca) ? c.snapshot : m26[idx];
             return `
-              <button onclick="appActions.selectCloseMonth(${idx})" class="text-left surface-elevated rounded-xl p-3 transition-all ${active ? 'surface-active-ring' : 'hover:border-[var(--primary)]'}">
+              <button onclick="appActions.selectCloseMonth(${idx})" class="text-left surface-elevated rounded-xl p-3 transition-all ${active ? 'surface-active-ring' : 'hover:border-[var(--border)]'}">
                 <div class="flex items-center justify-between gap-1 text-xs">
                   <span class="font-bold">${mName} 26</span>
-                  <span class="px-1.5 py-0 rounded-full border font-mono text-xs ${closed ? 'tint-success' : 'border-[var(--border)] text-[var(--muted-foreground)]'}">${closed ? '🔒' : '○'}</span>
+                  <span class="w-6 h-6 rounded-full border flex items-center justify-center ${closed ? 'tint-success' : 'tint-neutral'}">${closed ? ICONS.lock : ICONS.unlock}</span>
                 </div>
                 <div class="text-sm font-mono font-bold tabular mt-2">${fmtMoney(mm.ca, true)}</div>
-                <div class="text-xs mt-1 truncate ${closed ? 'text-[var(--success)]' : 'text-[var(--muted-foreground)]'}">${closed ? 'Clôturé · figé' : 'Ouvert · forecast'}</div>
+                <div class="text-xs mt-1 truncate" style="color:${closed ? 'var(--success)' : 'var(--subtle-foreground)'};">${closed ? 'Clôturé · figé' : 'Ouvert · forecast'}</div>
               </button>`;
           }).join('')}
         </div>
 
-        <div class="xl:col-span-5 surface-elevated rounded-2xl p-4 space-y-3.5 text-xs">
-          <div class="flex items-start justify-between gap-2 pb-2.5 border-b border-[var(--card-border)]">
+        <div class="xl:col-span-5 surface-elevated rounded-2xl p-5 space-y-3.5 text-xs">
+          <div class="flex items-start justify-between gap-2 pb-3 border-b border-[var(--card-border)]">
             <div>
-              <h2 class="text-sm font-bold">${MONTHS_FR[selIdx]} 2026</h2>
-              <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${isClosed ? `Clôturé par ${selClose.closed_by || 'DAF'} · ${(selClose.closed_at || '').replace('T', ' ').replace('Z', '')}` : 'Période ouverte (recalculée en direct par les Pilotes)'}</div>
+              <h2 class="text-base font-bold">${MONTHS_FR[selIdx]} 2026</h2>
+              <div class="text-xs mt-0.5" style="color:var(--muted-foreground);">${isClosed ? `Clôturé par ${selClose.closed_by || 'DAF'} · ${(selClose.closed_at || '').replace('T', ' ').replace('Z', '')}` : 'Période ouverte (recalculée en direct par Pilotes)'}</div>
             </div>
-            <span class="px-2.5 py-1 rounded-full border font-semibold whitespace-nowrap ${isClosed ? 'tint-success' : 'tint-warning'}">${isClosed ? '🔒 Clôturé & Gelé' : '○ Ouvert'}</span>
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full border font-semibold whitespace-nowrap ${isClosed ? 'tint-success' : 'tint-warning'}">${isClosed ? ICONS.lock : ICONS.unlock} ${isClosed ? 'Clôturé' : 'Ouvert'}</span>
           </div>
 
           <div class="grid grid-cols-2 gap-2.5">
-            ${[
-              ['CA HT', fmtMoney(mData.ca, true)],
-              ['EBE', fmtMoney(mData.ebe, true)],
-              ['Résultat Exploit.', fmtMoney(mData.rex, true)],
-              ['TVA Nette', fmtMoney(mData.tvaNette, true)],
-              ['Paie Nette', fmtMoney(mData.netPaie, true)],
-              ['CapEx', fmtMoney(mData.capex, true)],
-            ].map(([l, v]) => `<div class="p-2.5 rounded-xl bg-[var(--background)] border border-[var(--card-border)]"><div class="text-[var(--muted-foreground)]">${l}</div><div class="font-mono font-bold tabular text-sm mt-0.5">${v}</div></div>`).join('')}
+            ${[['CA HT', fmtMoney(mData.ca, true)], ['EBE', fmtMoney(mData.ebe, true)], ['Résultat Exploit.', fmtMoney(mData.rex, true)], ['TVA Nette', fmtMoney(mData.tvaNette, true)], ['Paie Nette', fmtMoney(mData.netPaie, true)], ['CapEx', fmtMoney(mData.capex, true)]]
+              .map(([l, v]) => `<div class="p-2.5 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">${l}</div><div class="font-mono font-bold tabular text-sm mt-0.5">${v}</div></div>`).join('')}
           </div>
 
-          <label class="block space-y-1">
-            <span class="font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Commentaire DAF (inclus dans le Pack Conseil)</span>
-            <textarea id="closeCommentInput" rows="3" ${isClosed || ro ? 'disabled' : ''} placeholder="Ex : Rapprochement AWB/BCP validé, SIMPL-TVA et CNSS Damancom déposés…" class="w-full rounded-xl border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]">${selClose.comment || ''}</textarea>
+          <label class="block space-y-1.5">
+            <span class="font-semibold" style="color:var(--muted-foreground);">Commentaire DAF (inclus dans le Pack Conseil)</span>
+            <textarea id="closeCommentInput" rows="3" ${isClosed || ro ? 'disabled' : ''} placeholder="Ex : Rapprochement AWB/BCP validé, SIMPL-TVA et CNSS Damancom déposés…" class="w-full rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]">${selClose.comment || ''}</textarea>
           </label>
 
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
             ${isClosed
               ? (isDaf
-                  ? `<button onclick="appActions.unlockSelectedMonth()" class="px-3.5 py-2 rounded-lg border border-[var(--warning)] text-[var(--warning)] font-semibold hover:bg-[var(--background)]">🔓 Rouvrir ${MONTHS_FR[selIdx]} 2026 (DAF)</button>`
-                  : `<span class="text-[var(--muted-foreground)]">Seul le rôle <strong>DAF</strong> peut rouvrir un mois clôturé.</span>`)
-              : `<button ${ro ? 'disabled' : ''} onclick="appActions.lockSelectedMonth()" class="px-4 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-95 disabled:opacity-50">🔒 Clôturer &amp; geler ${MONTHS_FR[selIdx]} 2026</button>`}
+                  ? `<button onclick="appActions.unlockSelectedMonth()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border tint-warning font-semibold">${ICONS.unlock} Rouvrir ${MONTHS_FR[selIdx]} 2026 (DAF)</button>`
+                  : `<span style="color:var(--muted-foreground);">Seul le rôle <strong>DAF</strong> peut rouvrir un mois clôturé.</span>`)
+              : `<button ${ro ? 'disabled' : ''} onclick="appActions.lockSelectedMonth()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.lock} Clôturer &amp; geler ${MONTHS_FR[selIdx]} 2026</button>`}
           </div>
         </div>
       </div>
@@ -766,52 +937,52 @@ function renderTreso() {
   const isStress = ui.stressId !== 'ref';
 
   const kpis = `
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5">
       ${[
-        ['Ouverture S1 (AWB+BCP)', fmtMoney(p13.openInit, true), `AWB ${fmtMoney(d.awb_matin)} · BCP ${fmtMoney(d.bcp_matin)}`, 'tint-primary'],
-        [`Point Bas (${p13.lowWeek})`, fmtMoney(p13.lowCash, true), p13.lowCash < h.plancher ? `Sous plancher (−${fmtMoney(h.plancher - p13.lowCash, true)})` : 'Au-dessus plancher', p13.lowCash < h.plancher ? 'tint-error' : 'tint-success'],
-        ['Clôture S13', fmtMoney(p13.closeEnd, true), `Var. 13S : ${fmtMoney(p13.closeEnd - p13.openInit, true)}`, p13.closeEnd >= h.plancher ? 'tint-success' : 'tint-warning'],
-        ['Liquidité + Lignes', fmtMoney(Math.min(...rs.map(x => x.liqDisp)), true), `Lignes ${fmtMoney(h.ligneBancaire, true)}`, 'tint-primary'],
-      ].map(([l, v, s, cls]) => `<div class="surface-elevated rounded-2xl p-4"><div class="text-xs font-semibold text-[var(--muted-foreground)]">${l}</div><div class="text-2xl font-bold font-mono tabular mt-1">${v}</div><div class="inline-block mt-1.5 px-2 py-0.5 rounded-full border text-xs font-semibold ${cls}">${s}</div></div>`).join('')}
+        ['Ouverture S1 (AWB + BCP)', fmtMoney(p13.openInit, true), `AWB ${fmtMoney(d.awb_matin)} · BCP ${fmtMoney(d.bcp_matin)}`, 'tint-primary'],
+        [`Point Bas (${p13.lowWeek})`, fmtMoney(p13.lowCash, true), p13.lowCash < h.plancher ? `Sous plancher (${MINUS}${fmtMoney(h.plancher - p13.lowCash, true)})` : 'Au-dessus du plancher', p13.lowCash < h.plancher ? 'tint-error' : 'tint-success'],
+        ['Clôture S13', fmtMoney(p13.closeEnd, true), `Var. 13S : ${p13.closeEnd - p13.openInit >= 0 ? '+' : ''}${fmtMoney(p13.closeEnd - p13.openInit, true)}`, p13.closeEnd >= h.plancher ? 'tint-success' : 'tint-warning'],
+        ['Liquidité min. + Lignes', fmtMoney(Math.min(...rs.map(x => x.liqDisp)), true), `Incl. ${fmtMoney(h.ligneBancaire, true)} lignes`, 'tint-neutral'],
+      ].map(([l, v, s, cls]) => `<div class="surface-elevated rounded-2xl p-4"><div class="text-xs font-semibold" style="color:var(--muted-foreground);">${l}</div><div class="text-[22px] sm:text-[24px] font-bold font-mono tabular mt-1 leading-tight">${v}</div><div class="inline-flex mt-2 px-2 py-0.5 rounded-full border text-xs font-semibold ${cls}">${s}</div></div>`).join('')}
     </div>`;
 
-  const tabs = subPillBar([{ items: [['plan13s', 'Plan Direct 13S'], ['banques', 'Banques (AWB & BCP)'], ['arap', 'Balance Âgée AR/AP']] }], ui.tresoTab, 'tresoTab');
+  const tabs = underlineTabs([['plan13s', 'Plan Direct 13S'], ['banques', 'Banques (AWB & BCP)'], ['arap', 'Balance Âgée AR / AP']], ui.tresoTab, 'tresoTab');
   const tLine = (lbl, key, cls = '') => {
     const tot = key === 'open' ? rs[0].open : key === 'close' ? rs[12].close : (key === 'liqDisp' || key === 'margePlancher') ? Math.min(...rs.map(x => x[key])) : rs.reduce((a, x) => a + x[key], 0);
-    return `<tr class="${cls || 'border-b border-[var(--card-border)] hover:bg-[var(--background)]'}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-1.5 px-3 whitespace-nowrap">${lbl}</td>${rs.map(w => `<td class="py-1.5 px-2 text-right font-mono tabular whitespace-nowrap ${w[key] < 0 ? 'text-[var(--error)]' : ''}">${fmtMoney(w[key])}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)] whitespace-nowrap">${fmtMoney(tot)}</td></tr>`;
+    return `<tr class="${cls || 'hover:bg-[var(--card-subtle)]'}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-2 px-3 whitespace-nowrap">${lbl}</td>${rs.map(w => `<td class="py-2 px-2 text-right font-mono tabular whitespace-nowrap" style="${w[key] < 0 ? 'color:var(--error);' : ''}">${fmtMoney(w[key])}</td>`).join('')}<td class="py-2 px-2.5 text-right font-mono tabular font-semibold bg-[var(--card-subtle)] whitespace-nowrap">${fmtMoney(tot)}</td></tr>`;
   };
   const editLine = (lbl, field, sign) => {
     const arr = h[field];
     const tot = arr.reduce((a, b) => a + b, 0) * sign;
-    return `<tr class="border-b border-[var(--card-border)]"><td class="sticky-col cell-input-bg py-1 px-3 font-semibold whitespace-nowrap">${lbl}</td>${arr.map((v, i) => `<td class="cell-input-bg p-0.5"><input ${ro} class="fin-num-input" style="min-width:74px;" type="number" step="100000" value="${v}" onchange="appActions.updateH13('${field}',${i},this.value)" /></td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)] whitespace-nowrap">${fmtMoney(tot)}</td></tr>`;
+    return `<tr><td class="sticky-col bg-[var(--card)] py-1.5 px-3 font-semibold whitespace-nowrap" style="color:var(--primary);">${lbl}</td>${arr.map((v, i) => `<td class="p-1"><div class="editable-chip w-full py-0.5 px-1"><input ${ro} class="fin-num-input" style="min-width:62px;" type="number" step="100000" value="${v}" onchange="appActions.updateH13('${field}',${i},this.value)" aria-label="${lbl} S${i + 1}" /></div></td>`).join('')}<td class="py-2 px-2.5 text-right font-mono tabular font-semibold bg-[var(--card-subtle)] whitespace-nowrap">${fmtMoney(tot)}</td></tr>`;
   };
 
   let content = '';
   if (ui.tresoTab === 'plan13s') {
     content = `
       <div class="flex flex-wrap items-center gap-2 text-xs">
-        <span class="font-bold text-[var(--muted-foreground)] uppercase tracking-wide">Stress Tests :</span>
-        <div class="flex flex-wrap gap-1.5">${STRESS_LIST.map(c => `<button onclick="appActions.setStress('${c.id}')" class="px-3 py-1.5 rounded-full border font-semibold transition-colors whitespace-nowrap ${ui.stressId === c.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--border)] text-[var(--muted-foreground)] hover:text-[var(--foreground)] hover:border-[var(--primary)]'}">${c.nom}</button>`).join('')}</div>
+        <span class="font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Stress Tests :</span>
+        <div class="flex flex-wrap gap-1.5">${STRESS_LIST.map(c => `<button onclick="appActions.setStress('${c.id}')" class="px-3 h-8 mob-chip-tap rounded-full border font-semibold transition-colors whitespace-nowrap ${ui.stressId === c.id ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--border)]'}" style="${ui.stressId === c.id ? '' : 'color:var(--muted-foreground);'}">${c.nom}</button>`).join('')}</div>
       </div>
-      <div class="surface-elevated rounded-2xl p-4 overflow-hidden space-y-2">
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 overflow-hidden space-y-2">
         <div class="flex flex-wrap justify-between items-center gap-2 text-xs">
-          <span class="font-bold uppercase tracking-wide">Courbe de Trésorerie &amp; Flux Nets (S1 → S13) ${isStress ? `· Choc : ${p13.stressName}` : ''}</span>
-          ${p13.maxBesoin > 0 ? `<span class="px-2.5 py-0.5 rounded-full border tint-error font-semibold">Action : mobiliser +${fmtMoney(p13.maxBesoin, true)} d'escompte LCN</span>` : `<button onclick="appActions.openPilotesTab('h13s')" class="font-semibold text-[var(--primary)] hover:underline">⚙ Paramètres 13S →</button>`}
+          <h2 class="text-[14px] font-bold">Courbe de Trésorerie &amp; Flux Nets (S1 → S13) ${isStress ? `· ${p13.stressName}` : ''}</h2>
+          ${p13.maxBesoin > 0 ? `<span class="px-2.5 py-0.5 rounded-full border tint-error font-semibold">Action : mobiliser +${fmtMoney(p13.maxBesoin, true)} d'escompte LCN</span>` : `<button onclick="appActions.openPilotesTab('h13s')" class="font-semibold hover:underline" style="color:var(--primary);">Paramètres 13S →</button>`}
         </div>
-        <div class="overflow-x-auto">${render13SChartSVG(rs, h.plancher, fmtMoney, isStress ? ref13.rows : null)}</div>
+        <div class="overflow-x-auto">${render13SChartSVG(rs, h.plancher, fmtMoney, isStress ? ref13.rows : null, p13.stressName)}</div>
       </div>
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between items-center gap-2 text-xs">
-          <span class="font-bold uppercase">Plan Direct 13 Semaines — ${p13.stressName} (${ui.unit})</span>
-          <span class="font-mono text-[var(--muted-foreground)]">Roll-forward : <strong class="text-[var(--success)]">${p13.rfMaxErr.toFixed(2)} DH</strong> · Lignes bleues persistées (MAD)</span>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+          <span class="font-bold text-[14px]">Plan Direct 13 Semaines — ${p13.stressName} (${ui.unit})</span>
+          <span class="font-mono" style="color:var(--muted-foreground);">Roll-forward : <strong style="color:var(--success);">${p13.rfMaxErr.toFixed(2).replace('.', ',')} DH</strong> · Ajustements en MAD</span>
         </div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[190px] sm:min-w-[235px]">Flux Directs</th>${rs.map(w => `<th class="py-1.5 px-2 text-right font-mono whitespace-nowrap">${w.id}<div class="font-normal opacity-75">${w.d.slice(0, 5)}</div></th>`).join('')}<th class="py-2 px-2.5 text-right bg-[var(--card)] whitespace-nowrap">13S / Min</th></tr></thead>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse">
+          <thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2 px-3 text-left min-w-[190px] sm:min-w-[225px]">Flux Directs</th>${rs.map(w => `<th class="py-1.5 px-2 text-right font-mono">${w.id}<div class="font-normal opacity-75">${w.d.slice(0, 5)}</div></th>`).join('')}<th class="py-2 px-2.5 text-right bg-[var(--card-subtle)]">13S / Min</th></tr></thead>
           <tbody>
             ${tLine('SOLDE D\'OUVERTURE', 'open', 'row-subtotal')}
-            <tr class="row-section"><td colspan="15" class="py-1 px-3">ENCAISSEMENTS</td></tr>
+            <tr class="row-section"><td colspan="15" class="py-1.5 px-3">Encaissements</td></tr>
             ${tLine('Clients — encours ERP', 'encERP')}${tLine('Clients — ventes futures (AR)', 'encFut')}${editLine('Ajust. manuels (+) MAD', 'adjEnc', 1)}${tLine('TOTAL ENCAISSEMENTS', 'totEnc', 'row-subtotal')}
-            <tr class="row-section"><td colspan="15" class="py-1 px-3">DÉCAISSEMENTS</td></tr>
+            <tr class="row-section"><td colspan="15" class="py-1.5 px-3">Décaissements</td></tr>
             ${tLine('Fournisseurs — AP / LCN', 'decAP')}${tLine('Paie — salaires nets', 'paieNet')}${tLine('CNSS & IR (le 20)', 'cnssIr')}${tLine('TVA SIMPL (le 20)', 'tvaDec')}${tLine('CapEx industriel', 'capex')}${tLine('Service dette (P+I)', 'dette')}${tLine('Acompte IS (31/03)', 'isDec')}${editLine('Ajust. manuels (−) MAD', 'adjDec', -1)}${tLine('TOTAL DÉCAISSEMENTS', 'totDec', 'row-subtotal')}
             ${tLine('VARIATION NETTE', 'varNet')}${tLine('TRÉSORERIE DE CLÔTURE', 'close', 'row-total')}${tLine('Marge vs plancher', 'margePlancher')}${tLine('Liquidité incl. lignes', 'liqDisp')}
           </tbody>
@@ -819,22 +990,22 @@ function renderTreso() {
       </div>`;
   } else if (ui.tresoTab === 'banques') {
     const banks = [
-      { nom: 'Attijariwafa Bank (AWB)', code: '514110', solde: d.awb_matin, facUsed: 12e6, facCap: 25e6, lcnUsed: 8.4e6, lcnCap: 18e6, caut: 14.2e6, taux: '5,6%' },
-      { nom: 'Banque Populaire (BCP)', code: '514120', solde: d.bcp_matin, facUsed: 6.5e6, facCap: 20e6, lcnUsed: 5.1e6, lcnCap: 14e6, caut: 9.8e6, taux: '5,8%' },
+      { nom: 'Attijariwafa Bank (AWB)', code: '514110', solde: d.awb_matin, facUsed: 12e6, facCap: 25e6, lcnUsed: 8.4e6, lcnCap: 18e6, caut: 14.2e6, taux: '5,6 %' },
+      { nom: 'Banque Populaire (BCP)', code: '514120', solde: d.bcp_matin, facUsed: 6.5e6, facCap: 20e6, lcnUsed: 5.1e6, lcnCap: 14e6, caut: 9.8e6, taux: '5,8 %' },
     ];
-    content = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${banks.map(b => `<div class="surface-elevated rounded-2xl p-5 space-y-4 text-xs"><div class="flex items-start justify-between gap-2"><div><div class="font-mono text-[var(--muted-foreground)]">${b.code}</div><h2 class="text-base font-bold">${b.nom}</h2></div><div class="text-right"><div class="text-[var(--muted-foreground)]">Solde courant</div><div class="text-xl font-mono font-bold tabular text-[var(--primary)]">${fmtMoney(b.solde, true)}</div></div></div>${[['Facilité de caisse', b.facUsed, b.facCap, 'var(--chart-1)'], ['Plafond Escompte LCN', b.lcnUsed, b.lcnCap, 'var(--chart-2)']].map(([l, u, cap, c]) => `<div class="space-y-1"><div class="flex justify-between"><span>${l}</span><span class="font-mono">${fmtMoney(u)} / ${fmtMoney(cap, true)} (${Math.round(u / cap * 100)}%)</span></div><div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden border border-[var(--card-border)]"><div class="h-full rounded-full" style="width:${(u / cap) * 100}%;background:${c};"></div></div></div>`).join('')}<div class="pt-3 border-t border-[var(--card-border)] flex justify-between"><span>Cautions BTP (ETIC B9) : <strong class="font-mono">${fmtMoney(b.caut, true)}</strong></span><span>Taux : <strong class="font-mono">${b.taux}</strong></span></div></div>`).join('')}</div>`;
+    content = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${banks.map(b => `<div class="surface-elevated rounded-2xl p-5 space-y-4 text-xs"><div class="flex items-start justify-between gap-2"><div><div class="font-mono" style="color:var(--subtle-foreground);">${b.code}</div><h2 class="text-base font-bold">${b.nom}</h2></div><div class="text-right"><div style="color:var(--muted-foreground);">Solde courant</div><div class="text-xl font-mono font-bold tabular" style="color:var(--primary);">${fmtMoney(b.solde, true)}</div></div></div>${[['Facilité de caisse', b.facUsed, b.facCap, 'var(--chart-1)'], ['Plafond Escompte LCN', b.lcnUsed, b.lcnCap, 'var(--chart-2)']].map(([l, u, cap, c]) => `<div class="space-y-1"><div class="flex justify-between"><span>${l}</span><span class="font-mono">${fmtMoney(u)} / ${fmtMoney(cap, true)} (${Math.round(u / cap * 100)} %)</span></div><div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${(u / cap) * 100}%;background:${c};"></div></div></div>`).join('')}<div class="pt-3 border-t border-[var(--card-border)] flex justify-between"><span>Cautions BTP (ETIC B9) : <strong class="font-mono">${fmtMoney(b.caut, true)}</strong></span><span>Taux : <strong class="font-mono">${b.taux}</strong></span></div></div>`).join('')}</div>`;
   } else {
     const ar = ui.ws.active_scenario.ar_profile, ap = ui.ws.active_scenario.ap_profile;
     const arSum = ar.m0 + ar.m1 + ar.m2 + ar.m3 + ar.loss, apSum = ap.m0 + ap.m1 + ap.m2 + ap.m3 + ap.loss;
     const aging = [['3421 · Clients BTP', 62.4e6, 28.1e6, 14.2e6, 4.8e6, 2.1e6], ['3425 · Clients douteux', 0, 0, 1.8e6, 2.4e6, 3.6e6], ['3427 · Retenues garantie BTP', 18.5e6, 4.2e6, 2.1e6, 1.6e6, 3.4e6], ['4411 · Fournisseurs', 48.2e6, 19.4e6, 8.6e6, 1.2e6, 0]];
     content = `
-      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Balance Âgée Multi-Comptes (Illimité ERP · ${ui.unit})</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[700px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Compte CGNC</th><th class="py-2 px-2.5 text-right">Non échu</th><th class="py-2 px-2.5 text-right">1–30 j</th><th class="py-2 px-2.5 text-right">31–60 j</th><th class="py-2 px-2.5 text-right">61–90 j</th><th class="py-2 px-2.5 text-right">&gt; 90 j</th><th class="py-2 px-3 text-right">Total</th></tr></thead><tbody>${aging.map(r => { const vals = r.slice(1); const tot = vals.reduce((a, b) => a + b, 0); return `<tr class="border-b border-[var(--card-border)] last:border-0"><td class="py-2 px-3 font-semibold">${r[0]}</td>${vals.map(v => `<td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(v)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-bold bg-[var(--background)]">${fmtMoney(tot)}</td></tr>`; }).join('')}</tbody></table></div></div>
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${[['ar_profile', 'Profil Encaissement AR (%)', ar, arSum], ['ap_profile', 'Profil Décaissement AP (%)', ap, apSum]].map(([who, title, obj, sum]) => `<div class="surface-elevated rounded-xl overflow-hidden"><div class="px-3.5 py-2 border-b border-[var(--card-border)] bg-[var(--background)] flex justify-between text-xs"><span class="font-bold">${title}</span><span class="font-mono font-bold ${Math.abs(sum - 100) < 0.01 ? 'text-[var(--success)]' : 'text-[var(--error)]'}">Total = ${sum}%</span></div><table class="w-full text-xs fin-table border-collapse"><tbody>${[['m0', 'M (échéance)'], ['m1', 'M+1 (+30j)'], ['m2', 'M+2 (+60j)'], ['m3', 'M+3 (+90j)'], ['loss', 'Perte / écart']].map(([k, l]) => `<tr class="border-b border-[var(--card-border)]"><td class="py-1.5 px-3">${l}</td><td class="cell-input-bg px-2 py-1 text-right w-28"><input ${ro} class="fin-num-input" type="number" value="${obj[k]}" onchange="appActions.updateProfile('${who}','${k}',this.value)" /></td></tr>`).join('')}</tbody></table></div>`).join('')}</div>`;
+      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Balance Âgée Multi-Comptes (${ui.unit})</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[700px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Compte CGNC</th><th class="py-2.5 px-2.5 text-right">Non échu</th><th class="py-2.5 px-2.5 text-right">1–30 j</th><th class="py-2.5 px-2.5 text-right">31–60 j</th><th class="py-2.5 px-2.5 text-right">61–90 j</th><th class="py-2.5 px-2.5 text-right">&gt; 90 j</th><th class="py-2.5 px-4 text-right">Total</th></tr></thead><tbody>${aging.map(r => { const vals = r.slice(1); const tot = vals.reduce((a, b) => a + b, 0); return `<tr><td class="py-2.5 px-4 font-semibold">${r[0]}</td>${vals.map(v => `<td class="py-2.5 px-2.5 text-right font-mono tabular">${fmtMoney(v)}</td>`).join('')}<td class="py-2.5 px-4 text-right font-mono tabular font-bold bg-[var(--card-subtle)]">${fmtMoney(tot)}</td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${[['ar_profile', 'Profil Encaissement AR (%)', ar, arSum], ['ap_profile', 'Profil Décaissement AP (%)', ap, apSum]].map(([who, title, obj, sum]) => `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex justify-between text-xs"><span class="font-bold">${title}</span><span class="font-mono font-bold" style="color:${Math.abs(sum - 100) < 0.01 ? 'var(--success)' : 'var(--error)'};">Total = ${sum} %</span></div><table class="w-full exec-table border-collapse"><tbody>${[['m0', 'M (échéance)'], ['m1', 'M+1 (+30 j)'], ['m2', 'M+2 (+60 j)'], ['m3', 'M+3 (+90 j)'], ['loss', 'Perte / écart']].map(([k, l]) => `<tr><td class="py-2 px-4">${l}</td><td class="py-1 px-4 text-right"><div class="editable-chip py-0.5 px-1.5" style="width:92px;"><input ${ro} class="fin-num-input" type="number" value="${obj[k]}" onchange="appActions.updateProfile('${who}','${k}',this.value)" /></div></td></tr>`).join('')}</tbody></table></div>`).join('')}</div>`;
   }
-  return `<div><h1 class="text-xl sm:text-2xl font-bold tracking-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs text-[var(--muted-foreground)] mt-0.5">Méthode directe S1→S13, 5 Stress Tests, lignes AWB/BCP et balance âgée AR/AP</p></div>${kpis}${tabs}${content}`;
+  return `<div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Graphique synchronisé à 2 bandes (Solde + Flux nets), 5 Stress Tests et lignes AWB / BCP</p></div>${kpis}${tabs}${content}`;
 }
 
-// -------------------- PILIER 4 : POSTES À SUIVRE --------------------
+// -------------------- PILIER 4 : POSTES À SUIVRE (GRILLES 12 MOIS PLEINE LARGEUR) --------------------
 function renderPostes() {
   const m26 = ui.ws.model['2026'].months, t26 = ui.ws.model['2026'].totals, p = ui.ws.active_scenario.pilotes;
   const ro = isReadOnly() ? 'disabled' : '';
@@ -845,205 +1016,220 @@ function renderPostes() {
   const seuilPct = Math.min(100, (t26.rnf / 150e6) * 100);
 
   const selectorCards = `
-    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
       ${[
-        ['tva', 'TVA (SIMPL)', 'Échéance 20 du mois', fmtMoney(t26.tvaNette, true), `${p.tvaRegime} · ${rTva}/12 reçus`, 'tint-primary'],
-        ['is', 'IS & CSS (LF 50-25)', 'Seuil 100 MDH', `${Math.round(t26.tauxIS * 100)}% · ${fmtMoney(t26.is, true)}`, `RNF ${fmtMoney(t26.rnf, true)}`, t26.rnf >= 100e6 ? 'tint-warning' : 'tint-success'],
-        ['cnss', 'Paie, CNSS & IR', 'Échéance 10 Damancom', fmtMoney(t26.brut, true), `${Math.round(p.fteProd + p.fteAdmin)} sal. · ${rPaie}/12 reçus`, 'tint-success'],
-        ['loi69', 'Loi 69-21 (Délais)', '60j / 120j dérog.', `${n69} alerte${n69 > 1 ? 's' : ''}`, n69 > 0 ? `Exposition ${fmtMoney(exp69, true)}` : 'Tout réglé S1', n69 > 0 ? 'tint-error' : 'tint-success'],
-      ].map(([k, title, sub, val, meta, bcls]) => {
-        const isAct = ui.posteActive === k;
-        const pillTxt = k === 'is' ? (t26.rnf >= 100e6 ? '≥100M' : '<100M') : k === 'loi69' ? `${n69}!` : k === 'tva' ? `${rTva}/12` : `${rPaie}/12`;
-        return `<button onclick="appActions.setSubTab('posteActive','${k}')" class="text-left surface-elevated rounded-2xl p-4 transition-all ${isAct ? 'surface-active-ring' : ''}">
-          <div class="flex items-start justify-between gap-2"><div class="font-bold text-sm">${title}</div><span class="px-2 py-0.5 rounded-full border text-xs font-mono font-semibold whitespace-nowrap ${isAct && k !== 'loi69' ? 'tint-primary' : bcls}">${isAct ? '● Active' : pillTxt}</span></div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${sub}</div>
-          <div class="text-lg font-mono font-bold tabular mt-2.5">${val}</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">${meta}</div>
-          ${k === 'is' ? `<div class="mt-2 h-2 rounded-full bg-[var(--background)] border border-[var(--card-border)] overflow-hidden relative"><div class="h-full" style="width:${seuilPct}%;background:${t26.rnf >= 100e6 ? 'var(--warning)' : 'var(--success)'};"></div><div class="absolute top-0 bottom-0 w-0.5 bg-[var(--foreground)]" style="left:66.6%;"></div></div><div class="text-xs font-mono text-[var(--muted-foreground)] mt-1">Seuil 100 MDH (35 %)</div>` : ''}
+        { k: 'tva', title: 'TVA (SIMPL)', sub: 'Échéance 20 du mois', val: fmtMoney(t26.tvaNette, true), foot: `${p.tvaRegime} · ${rTva}/12 reçus`, badge: `${rTva}/12`, cls: 'tint-primary' },
+        { k: 'is', title: 'IS & CSS (LF 50-25)', sub: `RNF ${fmtMoney(t26.rnf, true)} · Taux ${Math.round(t26.tauxIS * 100)} %`, val: fmtMoney(t26.is, true), foot: 'Seuil légal : 100 MDH', badge: t26.rnf >= 100e6 ? '≥ 100M' : '< 100M', cls: t26.rnf >= 100e6 ? 'tint-warning' : 'tint-success', bar: true },
+        { k: 'cnss', title: 'Paie, CNSS & IR', sub: 'Échéance 10 Damancom', val: fmtMoney(t26.brut, true), foot: `${Math.round(p.fteProd + p.fteAdmin)} sal. · ${rPaie}/12 reçus`, badge: `${rPaie}/12`, cls: 'tint-success' },
+        { k: 'loi69', title: 'Loi 69-21 (Délais)', sub: '60 j / 120 j dérogatoire', val: `${n69} alerte${n69 > 1 ? 's' : ''}`, foot: n69 > 0 ? `Exposition ${fmtMoney(exp69, true)}` : 'Tout réglé S1', badge: `${n69} alerte${n69 > 1 ? 's' : ''}`, cls: n69 > 0 ? 'tint-error' : 'tint-success' },
+      ].map(c => {
+        const isAct = ui.posteActive === c.k;
+        return `<button onclick="appActions.setSubTab('posteActive','${c.k}')" class="text-left surface-elevated rounded-2xl p-4 flex flex-col justify-between gap-2 transition-all h-full ${isAct ? 'surface-active-ring' : 'hover:border-[var(--border)]'}">
+          <div class="flex items-start justify-between gap-2">
+            <span class="text-[14px] font-bold">${c.title}</span>
+            <span class="px-2 py-0.5 rounded-full border text-xs font-semibold whitespace-nowrap ${c.cls}">${c.badge}</span>
+          </div>
+          <div class="text-xs" style="color:var(--muted-foreground);">${c.sub}</div>
+          <div class="text-xl font-mono font-bold tabular pt-1">${c.val}</div>
+          <div class="mt-auto pt-1 space-y-1">
+            ${c.bar ? `<div class="relative h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full" style="width:${seuilPct}%;background:${t26.rnf >= 100e6 ? 'var(--warning)' : 'var(--success)'};"></div><div class="absolute top-0 bottom-0 w-0.5" style="left:66.6%;background:var(--foreground);" title="Seuil IS 100 MDH"></div></div>` : '<div class="h-2"></div>'}
+            <div class="text-xs" style="color:var(--subtle-foreground);">${c.foot}</div>
+          </div>
         </button>`;
       }).join('')}
-    </div>`;
+    </section>`;
+
+  // Bandeau compact horizontal libérant 100 % de la largeur pour les grilles 12 mois !
+  const rasSummary = ui.ws.ras_vendors || [];
+  const ras100 = rasSummary.filter(v => v.ras_rate === '100%').length;
+  const ribbonT1 = `
+    <section class="surface-elevated rounded-2xl p-3.5 grid grid-cols-1 lg:grid-cols-12 gap-3 items-center">
+      <div class="lg:col-span-8 flex flex-wrap items-center gap-2">
+        <span class="text-xs font-bold uppercase tracking-wide shrink-0 mr-1" style="color:var(--subtle-foreground);">Frise T1 :</span>
+        ${[['10 Janv', 'CNSS Damancom', 'cnss', 'var(--chart-2)'], ['20 Janv', 'SIMPL-TVA', 'tva', 'var(--chart-1)'], ['31 Janv', 'Loi 69-21', 'loi69', 'var(--error)'], ['31 Mars', 'Acompte IS', 'is', 'var(--warning)']].map(([dt, lbl, tab, col]) => `
+          <button onclick="appActions.setSubTab('posteActive','${tab}')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[var(--card-subtle)] border border-[var(--card-border)] hover:border-[var(--primary)] text-xs transition-colors">
+            <span class="w-2 h-2 rounded-full" style="background:${col};"></span>
+            <strong class="font-mono">${dt}</strong><span style="color:var(--muted-foreground);">${lbl}</span>
+          </button>`).join('')}
+      </div>
+      <div class="lg:col-span-4 flex flex-wrap items-center lg:justify-end gap-1.5 text-xs">
+        <span class="font-semibold" style="color:var(--subtle-foreground);">RAS TVA :</span>
+        <span class="px-2.5 py-0.5 rounded-full border tint-success font-semibold">${rasSummary.length - ras100} OK (75 %)</span>
+        ${ras100 ? `<span class="px-2.5 py-0.5 rounded-full border tint-error font-semibold">${ras100} à 100 %</span>` : ''}
+      </div>
+    </section>`;
+
+  const fmtRecuInputVal = v => v === null ? '' : (ui.unit === 'MDH' ? (v / 1e6).toFixed(1).replace('.', ',') : ui.unit === 'kMAD' ? Math.round(v / 1e3).toLocaleString('fr-FR') : Math.round(v).toLocaleString('fr-FR'));
 
   let detail = '';
   if (ui.posteActive === 'tva') {
     detail = `
-      <div class="surface-elevated rounded-2xl p-4 space-y-3">
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-3 text-xs">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-bold">Régime :</span>
-            <button onclick="appActions.updatePilot('tvaRegime','Encaissement')" class="px-2.5 py-1 rounded-md border font-semibold ${p.tvaRegime === 'Encaissement' ? 'tint-primary' : 'bg-[var(--background)] border-[var(--border)]'}">Encaissement</button>
-            <button onclick="appActions.updatePilot('tvaRegime','Débit')" class="px-2.5 py-1 rounded-md border font-semibold ${p.tvaRegime === 'Débit' ? 'tint-primary' : 'bg-[var(--background)] border-[var(--border)]'}">Débit (option)</button>
+            <h2 class="text-[14px] font-bold">Évolution mensuelle TVA Collectée vs Déductible (2026P)</h2>
+            <div class="inline-flex p-0.5 rounded-lg bg-[var(--background)] border border-[var(--card-border)]">
+              <button onclick="appActions.updatePilot('tvaRegime','Encaissement')" class="px-2.5 py-1 rounded-md font-semibold ${p.tvaRegime === 'Encaissement' ? 'bg-[var(--card)] text-[var(--primary)] border border-[var(--card-border)]' : 'border border-transparent'}" style="${p.tvaRegime === 'Encaissement' ? '' : 'color:var(--muted-foreground);'}">Encaissement</button>
+              <button onclick="appActions.updatePilot('tvaRegime','Débit')" class="px-2.5 py-1 rounded-md font-semibold ${p.tvaRegime === 'Débit' ? 'bg-[var(--card)] text-[var(--primary)] border border-[var(--card-border)]' : 'border border-transparent'}" style="${p.tvaRegime === 'Débit' ? '' : 'color:var(--muted-foreground);'}">Débit</button>
+            </div>
           </div>
-          <a href="/api/export/simpl-tva.csv" class="font-semibold text-[var(--primary)] hover:underline">↓ Export SIMPL-TVA CSV</a>
+          <a href="/api/export/simpl-tva.csv" class="inline-flex items-center gap-1 font-semibold hover:underline" style="color:var(--primary);">${ICONS.down} Export SIMPL-TVA CSV</a>
         </div>
         <div class="overflow-x-auto">${renderTVAChartSVG(m26, fmtMoney)}</div>
       </div>
+
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Grille Mensuelle TVA 2026 + Zone Reçu SIMPL-TVA (Persisté SQLite · MAD)</div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[180px] sm:min-w-[225px]">Ligne TVA (${ui.unit})</th>${MONTHS_FR.map((m, i) => `<th class="py-2 px-2 text-right font-mono whitespace-nowrap">${m}${isMonthClosed(i) ? ' <span title="Mois clôturé">🔒</span>' : ''}</th>`).join('')}<th class="py-2 px-2.5 text-right bg-[var(--card)]">Total</th></tr></thead>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+          <span class="font-bold text-[14px]">Grille Mensuelle TVA 2026 — Pleine Largeur (12 mois)</span>
+          <span style="color:var(--muted-foreground);">Unité : <strong>${ui.unit}</strong> · Mois clôturés verrouillés</span>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse">
+          <thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2.5 px-3 text-left min-w-[162px]">Ligne TVA</th>${MONTHS_FR.map((m, i) => `<th class="py-2 px-1.5 text-right font-mono">${m}${isMonthClosed(i) ? `<span class="inline-block ml-0.5 align-middle" style="color:var(--success);" title="Mois clôturé">${ICONS.lock}</span>` : ''}</th>`).join('')}<th class="py-2.5 px-3 text-right bg-[var(--card-subtle)]">Total</th></tr></thead>
           <tbody>
-            <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3">TVA Collectée</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.tvaColl)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.tvaColl)}</td></tr>
-            <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3">TVA Déductible charges</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.tvaDedCh)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.tvaDedCh)}</td></tr>
-            <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3">TVA Déductible immos</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.tvaDedIm)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.tvaDedIm)}</td></tr>
-            <tr class="row-subtotal"><td class="sticky-col row-subtotal py-1.5 px-3">TVA À DÉCAISSER (PROJ.)</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.tvaNette)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular">${fmtMoney(t26.tvaNette)}</td></tr>
-            <tr class="border-b border-[var(--card-border)]"><td class="sticky-col cell-recu-bg py-1.5 px-3 font-semibold">SIMPL-TVA REÇU (MAD)</td>${ui.ws.recu.tva.map((v, i) => { const locked = isMonthClosed(i); return `<td class="cell-recu-bg p-1"><input ${ro || (locked ? 'disabled' : '')} title="${locked ? 'Mois clôturé — rouvrir dans États & Ratios > Clôture Mensuelle' : ''}" class="fin-num-input fin-num-input-recu ${locked ? 'opacity-65 cursor-not-allowed' : ''}" style="min-width:96px;" type="number" step="50000" value="${v !== null ? v : ''}" placeholder="—" onchange="appActions.updateRecu('tva',${i},this.value)" /></td>`; }).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(ui.ws.recu.tva.reduce((a, b) => a + (b || 0), 0))}</td></tr>
-            <tr class="row-total"><td class="sticky-col row-total py-1.5 px-3">ÉCART REÇU − PROJETÉ</td>${ui.ws.recu.tva.map((v, i) => `<td class="py-1.5 px-2 text-right font-mono tabular ${v !== null && Math.abs(v - m26[i].tvaNette) > 2e5 ? 'text-[var(--warning)]' : ''}">${v !== null ? fmtMoney(v - m26[i].tvaNette) : '—'}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular">${fmtMoney(ui.ws.recu.tva.reduce((a, v, i) => a + (v !== null ? v - m26[i].tvaNette : 0), 0))}</td></tr>
+            <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">TVA Collectée</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaColl)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.tvaColl)}</td></tr>
+            <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">Déductible charges</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaDedCh)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.tvaDedCh)}</td></tr>
+            <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">Déductible immos</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaDedIm)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.tvaDedIm)}</td></tr>
+            <tr class="row-subtotal"><td class="sticky-col row-subtotal py-2 px-3">TVA À DÉCAISSER</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaNette)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(t26.tvaNette)}</td></tr>
+            <tr><td class="sticky-col bg-[var(--card)] py-2 px-3 font-semibold" style="color:var(--success);">Reçu SIMPL-TVA</td>${ui.ws.recu.tva.map((v, i) => { const locked = isMonthClosed(i); const disp = fmtRecuInputVal(v); return `<td class="py-1.5 px-1 text-right">${locked ? `<span class="inline-flex items-center justify-end font-mono text-xs px-1.5 py-1 rounded bg-[var(--card-subtle)]" style="color:var(--muted-foreground);" title="Mois clôturé">${disp || '—'}</span>` : `<div class="editable-chip editable-chip-recu w-full py-0.5 px-1"><input ${ro} class="fin-num-input fin-num-input-recu" style="min-width:34px;" type="text" value="${disp}" placeholder="—" onchange="appActions.updateRecuUnit('tva',${i},this.value)" aria-label="Reçu TVA ${MONTHS_FR[i]}" /></div>`}</td>`; }).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]" style="color:var(--success);">${fmtMoney(ui.ws.recu.tva.reduce((a, b) => a + (b || 0), 0))}</td></tr>
+            <tr class="row-total"><td class="sticky-col row-total py-2 px-3">ÉCART REÇU − PROJ.</td>${ui.ws.recu.tva.map((v, i) => `<td class="py-2 px-1.5 text-right font-mono tabular" style="${v !== null && Math.abs(v - m26[i].tvaNette) > 2e5 ? 'color:var(--warning);' : ''}">${v !== null ? fmtMoney(v - m26[i].tvaNette) : '—'}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(ui.ws.recu.tva.reduce((a, v, i) => a + (v !== null ? v - m26[i].tvaNette : 0), 0))}</td></tr>
           </tbody>
         </table></div>
+      </div>
+
+      <div class="surface-elevated rounded-2xl p-4 space-y-2.5">
+        <div class="text-[14px] font-bold">Contrôle RAS TVA Fournisseurs (75 % / 100 %)</div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
+          ${rasSummary.map(v => `<div class="p-3 rounded-xl surface-subtle flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-semibold truncate">${v.name}</div><div class="truncate" style="color:var(--muted-foreground);">${v.attestation_status}</div></div><span class="px-2 py-0.5 rounded-full border font-mono font-bold shrink-0 ${v.ras_rate === '100%' ? 'tint-error' : 'tint-success'}">${v.ras_rate}</span></div>`).join('')}
+        </div>
       </div>`;
   } else if (ui.posteActive === 'is') {
-    const iRow = (l, k, cls = '', pct = false) => `<tr class="${cls || 'border-b border-[var(--card-border)]'}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-2 px-3 whitespace-nowrap">${l}</td>${YEARS.map(yr => { const v = ui.ws.model[String(yr)].totals[k]; return `<td class="py-2 px-3 text-right font-mono tabular whitespace-nowrap">${pct ? Math.round(v * 100) + '%' : fmtMoney(v)}</td>`; }).join('')}</tr>`;
+    const iRow = (l, k, cls = '', pct = false) => `<tr class="${cls}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-2 px-4 whitespace-nowrap">${l}</td>${YEARS.map(yr => { const v = ui.ws.model[String(yr)].totals[k]; return `<td class="py-2 px-3 text-right font-mono tabular whitespace-nowrap">${pct ? Math.round(v * 100) + ' %' : fmtMoney(v)}</td>`; }).join('')}</tr>`;
     const acVal = ui.ws.model['2025'].totals.isDu * 0.25;
     detail = `
-      <div class="surface-elevated rounded-2xl p-4 space-y-3 text-xs">
-        <div class="flex flex-wrap justify-between items-center gap-2"><span class="font-bold uppercase">Jauge Seuil IS 100 MDH (LF 50-25 · 2026)</span><span class="font-mono font-bold ${t26.rnf >= 100e6 ? 'text-[var(--warning)]' : 'text-[var(--success)]'}">RNF 2026P : ${fmtMoney(t26.rnf, true)} → ${Math.round(t26.tauxIS * 100)}%</span></div>
-        <div class="relative h-4 rounded-full bg-[var(--background)] border border-[var(--card-border)] overflow-hidden"><div class="h-full" style="width:${seuilPct}%;background:${t26.rnf >= 100e6 ? 'var(--warning)' : 'var(--success)'};"></div><div class="absolute top-0 bottom-0 w-0.5 bg-[var(--foreground)]" style="left:66.6%;"></div></div>
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3 text-xs">
+        <div class="flex flex-wrap justify-between items-center gap-2"><span class="font-bold text-[14px]">Jauge Seuil IS 100 MDH (LF 50-25 · 2026)</span><span class="font-mono font-bold" style="color:${t26.rnf >= 100e6 ? 'var(--warning)' : 'var(--success)'};">RNF 2026P : ${fmtMoney(t26.rnf, true)} → ${Math.round(t26.tauxIS * 100)} %</span></div>
+        <div class="relative h-3.5 rounded-full bg-[var(--background)] border border-[var(--card-border)] overflow-hidden"><div class="h-full" style="width:${seuilPct}%;background:${t26.rnf >= 100e6 ? 'var(--warning)' : 'var(--success)'};"></div><div class="absolute top-0 bottom-0 w-0.5" style="left:66.6%;background:var(--foreground);"></div></div>
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-          <label class="p-2.5 rounded-lg border border-[var(--card-border)] cell-input-bg flex items-center justify-between gap-2"><span>Réintégrations / an (MAD)</span><input ${ro} type="number" step="200000" value="${p.reintAnnuel}" onchange="appActions.updatePilot('reintAnnuel',this.value)" class="fin-num-input" style="width:128px;" /></label>
-          <label class="p-2.5 rounded-lg border border-[var(--card-border)] cell-input-bg flex items-center justify-between gap-2"><span>Déductions / an (MAD)</span><input ${ro} type="number" step="200000" value="${p.deducAnnuel}" onchange="appActions.updatePilot('deducAnnuel',this.value)" class="fin-num-input" style="width:128px;" /></label>
+          <label class="p-3 rounded-xl surface-subtle flex items-center justify-between gap-2"><span class="font-medium">Réintégrations / an</span><div class="editable-chip py-0.5 px-2" style="width:148px;"><input ${ro} type="number" step="200000" value="${p.reintAnnuel}" onchange="appActions.updatePilot('reintAnnuel',this.value)" class="fin-num-input" /><span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">DH</span></div></label>
+          <label class="p-3 rounded-xl surface-subtle flex items-center justify-between gap-2"><span class="font-medium">Déductions / an</span><div class="editable-chip py-0.5 px-2" style="width:148px;"><input ${ro} type="number" step="200000" value="${p.deducAnnuel}" onchange="appActions.updatePilot('deducAnnuel',this.value)" class="fin-num-input" /><span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">DH</span></div></label>
         </div>
       </div>
-      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Passage Fiscal IS &amp; CSS (2024R–2028P · ${ui.unit})</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[660px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[235px]">Rubrique Fiscale</th>${YEARS.map(yr => `<th class="py-2 px-3 text-right font-mono">${yr}${yr <= 2025 ? 'R' : 'P'}</th>`).join('')}</tr></thead><tbody>${iRow('Résultat comptable avant impôt', 'rcai')}${iRow('(+) Réintégrations', 'reint')}${iRow('(−) Déductions', 'ded')}${iRow('BASE IMPOSABLE (RNF)', 'rnf', 'row-subtotal')}${iRow('Taux d\'IS (seuil 100 MDH)', 'tauxIS', '', true)}${iRow('IS calculé', 'isCalc')}${iRow('Cotisation Minimale (0,25%)', 'cm')}${iRow('IS DÛ = MAX(IS ; CM)', 'isDu', 'row-subtotal')}${iRow('CSS (1,5 % → 5 %)', 'css')}${iRow('CHARGE TOTALE → 670000', 'is', 'row-total')}</tbody></table></div></div>
-      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">4 Acomptes Provisionnels 2026 (25% IS 2025 = ${fmtMoney(acVal, true)})</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[520px]"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Acompte</th><th class="py-2 px-3 text-center">Échéance</th><th class="py-2 px-3 text-right">Calculé</th><th class="py-2 px-3 text-right cell-recu-bg">Reçu SIMPL-IS (MAD)</th><th class="py-2 px-3 text-right">Écart</th></tr></thead><tbody>${[['Acompte 1', '31/03/2026'], ['Acompte 2', '30/06/2026'], ['Acompte 3', '30/09/2026'], ['Acompte 4', '31/12/2026']].map(([lbl, dt], i) => { const rv = ui.ws.recu.is[i]; return `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-semibold">${lbl}</td><td class="py-2 px-3 text-center font-mono">${dt}</td><td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(acVal)}</td><td class="cell-recu-bg p-1 text-right"><input ${ro} class="fin-num-input fin-num-input-recu" style="max-width:130px;" type="number" step="50000" value="${rv !== null ? rv : ''}" placeholder="—" onchange="appActions.updateRecu('is',${i},this.value)" /></td><td class="py-2 px-3 text-right font-mono tabular">${rv !== null ? fmtMoney(rv - acVal) : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Passage Fiscal IS &amp; CSS (2024R–2028P · ${ui.unit})</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[660px]"><thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2.5 px-4 text-left min-w-[235px]">Rubrique Fiscale</th>${YEARS.map(yr => `<th class="py-2.5 px-3 text-right font-mono">${yr}${yr <= 2025 ? 'R' : 'P'}</th>`).join('')}</tr></thead><tbody>${iRow('Résultat comptable avant impôt', 'rcai')}${iRow('(+) Réintégrations', 'reint')}${iRow('(−) Déductions', 'ded')}${iRow('BASE IMPOSABLE (RNF)', 'rnf', 'row-subtotal')}${iRow('Taux d\'IS (seuil 100 MDH)', 'tauxIS', '', true)}${iRow('IS calculé', 'isCalc')}${iRow('Cotisation Minimale (0,25 %)', 'cm')}${iRow('IS DÛ = MAX(IS ; CM)', 'isDu', 'row-subtotal')}${iRow('CSS (1,5 % → 5 %)', 'css')}${iRow('CHARGE TOTALE → 670000', 'is', 'row-total')}</tbody></table></div></div>
+      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">4 Acomptes Provisionnels 2026 (25 % IS 2025 = ${fmtMoney(acVal, true)})</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[520px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Acompte</th><th class="py-2.5 px-3 text-center">Échéance</th><th class="py-2.5 px-3 text-right">Calculé</th><th class="py-2.5 px-3 text-right">Reçu SIMPL-IS (MAD)</th><th class="py-2.5 px-4 text-right">Écart</th></tr></thead><tbody>${[['Acompte 1', '31/03/2026'], ['Acompte 2', '30/06/2026'], ['Acompte 3', '30/09/2026'], ['Acompte 4', '31/12/2026']].map(([lbl, dt], i) => { const rv = ui.ws.recu.is[i]; return `<tr><td class="py-2.5 px-4 font-semibold">${lbl}</td><td class="py-2.5 px-3 text-center font-mono">${dt}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(acVal)}</td><td class="py-1.5 px-3 text-right"><div class="editable-chip editable-chip-recu py-0.5 px-2" style="width:136px;"><input ${ro} class="fin-num-input fin-num-input-recu" type="number" step="50000" value="${rv !== null ? rv : ''}" placeholder="—" onchange="appActions.updateRecu('is',${i},this.value)" /></div></td><td class="py-2.5 px-4 text-right font-mono tabular">${rv !== null ? fmtMoney(rv - acVal) : '—'}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   } else if (ui.posteActive === 'cnss') {
     detail = `
       <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        <div class="lg:col-span-7 grid grid-cols-2 gap-3 text-xs">${[['Effectif Production', 'fteProd', 5, 'FTE'], ['Brut Moyen Prod.', 'salProd', 100, 'DH'], ['Effectif Admin.', 'fteAdmin', 2, 'FTE'], ['Brut Moyen Admin.', 'salAdmin', 200, 'DH']].map(([l, k, st, u]) => `<label class="surface-elevated rounded-xl p-3 flex items-center justify-between gap-2"><span class="font-medium">${l}</span><div class="flex items-center gap-1 cell-input-bg rounded px-1"><input ${ro} type="number" step="${st}" value="${p[k]}" onchange="appActions.updatePilot('${k}',this.value)" class="fin-num-input" style="width:86px;" /><span class="font-mono text-[var(--muted-foreground)]">${u}</span></div></label>`).join('')}</div>
-        <div class="lg:col-span-5 surface-elevated rounded-xl p-3.5 text-xs space-y-1.5"><div class="font-bold uppercase text-[var(--muted-foreground)]">Barème IR 2026 Maroc</div><div class="grid grid-cols-3 gap-x-3 gap-y-1 font-mono"><span>0–40k:<strong>0%</strong></span><span>40–60k:<strong>10%</strong></span><span>60–80k:<strong>20%</strong></span><span>80–100k:<strong>30%</strong></span><span>100–180k:<strong>34%</strong></span><span>&gt;180k:<strong>37%</strong></span></div><div class="text-[var(--muted-foreground)] pt-1">Patronal <strong>21,09%</strong> · Salarial <strong>6,74%</strong></div></div>
+        <div class="lg:col-span-7 grid grid-cols-2 gap-3 text-xs">${[['Effectif Production', 'fteProd', 5, 'FTE'], ['Brut Moyen Prod.', 'salProd', 100, 'DH'], ['Effectif Admin.', 'fteAdmin', 2, 'FTE'], ['Brut Moyen Admin.', 'salAdmin', 200, 'DH']].map(([l, k, st, u]) => `<label class="surface-elevated rounded-xl p-3 flex items-center justify-between gap-2"><span class="font-medium">${l}</span><div class="editable-chip py-0.5 px-1.5" style="width:104px;"><input ${ro} type="number" step="${st}" value="${p[k]}" onchange="appActions.updatePilot('${k}',this.value)" class="fin-num-input" /><span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">${u}</span></div></label>`).join('')}</div>
+        <div class="lg:col-span-5 surface-elevated rounded-xl p-3.5 text-xs space-y-1.5"><div class="font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Barème IR 2026 Maroc</div><div class="grid grid-cols-3 gap-x-3 gap-y-1 font-mono"><span>0–40k: <strong>0%</strong></span><span>40–60k: <strong>10%</strong></span><span>60–80k: <strong>20%</strong></span><span>80–100k: <strong>30%</strong></span><span>100–180k: <strong>34%</strong></span><span>&gt;180k: <strong>37%</strong></span></div><div class="pt-1" style="color:var(--muted-foreground);">Patronal <strong>21,09 %</strong> · Salarial <strong>6,74 %</strong></div></div>
       </div>
-      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Grille Mensuelle Paie, CNSS &amp; IR 2026 + Zone Reçu Damancom</div><div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse"><thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="sticky-col bg-[var(--background)] py-2 px-3 text-left min-w-[180px] sm:min-w-[225px]">Ligne Paie (${ui.unit})</th>${MONTHS_FR.map((m, i) => `<th class="py-2 px-2 text-right font-mono whitespace-nowrap">${m}${isMonthClosed(i) ? ' <span title="Mois clôturé">🔒</span>' : ''}</th>`).join('')}<th class="py-2 px-2.5 text-right bg-[var(--card)]">Total</th></tr></thead><tbody>
-        <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3 font-medium">Masse salariale brute</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.brut)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.brut)}</td></tr>
-        <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3">Charges patronales (21,09%)</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.s6174 + x.tfp)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.s6174 + t26.tfp)}</td></tr>
-        <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3">Cotisations salariales (6,74%)</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.cotSal)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.cotSal)}</td></tr>
-        <tr class="border-b border-[var(--card-border)]"><td class="sticky-col bg-[var(--card)] py-1.5 px-3">IR retenu à la source</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.irSal)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(t26.irSal)}</td></tr>
-        <tr class="row-total"><td class="sticky-col row-total py-1.5 px-3">NET À PAYER SALARIÉS</td>${m26.map(x => `<td class="py-1.5 px-2 text-right font-mono tabular">${fmtMoney(x.netPaie)}</td>`).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular">${fmtMoney(t26.netPaie)}</td></tr>
-        <tr class="border-b border-[var(--card-border)]"><td class="sticky-col cell-recu-bg py-1.5 px-3 font-semibold">Reçu RH / Damancom (MAD)</td>${ui.ws.recu.paie.map((v, i) => { const locked = isMonthClosed(i); return `<td class="cell-recu-bg p-1"><input ${ro || (locked ? 'disabled' : '')} title="${locked ? 'Mois clôturé — rouvrir dans États & Ratios > Clôture Mensuelle' : ''}" class="fin-num-input fin-num-input-recu ${locked ? 'opacity-65 cursor-not-allowed' : ''}" style="min-width:96px;" type="number" step="50000" value="${v !== null ? v : ''}" placeholder="—" onchange="appActions.updateRecu('paie',${i},this.value)" /></td>`; }).join('')}<td class="py-1.5 px-2.5 text-right font-mono tabular font-semibold bg-[var(--background)]">${fmtMoney(ui.ws.recu.paie.reduce((a, b) => a + (b || 0), 0))}</td></tr>
+      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs"><span class="font-bold text-[14px]">Grille Mensuelle Paie, CNSS &amp; IR 2026 (12 mois)</span><span style="color:var(--muted-foreground);">Unité : <strong>${ui.unit}</strong></span></div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse"><thead><tr class="bg-[var(--card)]"><th class="sticky-col bg-[var(--card)] py-2.5 px-3 text-left min-w-[172px]">Ligne Paie</th>${MONTHS_FR.map((m, i) => `<th class="py-2 px-1.5 text-right font-mono">${m}${isMonthClosed(i) ? `<span class="inline-block ml-0.5 align-middle" style="color:var(--success);">${ICONS.lock}</span>` : ''}</th>`).join('')}<th class="py-2.5 px-3 text-right bg-[var(--card-subtle)]">Total</th></tr></thead><tbody>
+        <tr><td class="sticky-col bg-[var(--card)] py-2 px-3 font-medium">Masse brute</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.brut)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.brut)}</td></tr>
+        <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">Charges patronales</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.s6174 + x.tfp)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.s6174 + t26.tfp)}</td></tr>
+        <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">Cotis. salariales</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.cotSal)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.cotSal)}</td></tr>
+        <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">IR retenu source</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.irSal)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.irSal)}</td></tr>
+        <tr class="row-total"><td class="sticky-col row-total py-2 px-3">NET À PAYER</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.netPaie)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(t26.netPaie)}</td></tr>
+        <tr><td class="sticky-col bg-[var(--card)] py-2 px-3 font-semibold" style="color:var(--success);">Reçu Damancom</td>${ui.ws.recu.paie.map((v, i) => { const locked = isMonthClosed(i); const disp = fmtRecuInputVal(v); return `<td class="py-1.5 px-1 text-right">${locked ? `<span class="inline-flex items-center justify-end font-mono text-xs px-1.5 py-1 rounded bg-[var(--card-subtle)]" style="color:var(--muted-foreground);">${disp || '—'}</span>` : `<div class="editable-chip editable-chip-recu w-full py-0.5 px-1"><input ${ro} class="fin-num-input fin-num-input-recu" style="min-width:34px;" type="text" value="${disp}" placeholder="—" onchange="appActions.updateRecuUnit('paie',${i},this.value)" /></div>`}</td>`; }).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]" style="color:var(--success);">${fmtMoney(ui.ws.recu.paie.reduce((a, b) => a + (b || 0), 0))}</td></tr>
       </tbody></table></div></div>`;
   } else {
     const regRows = ui.ws.week_schedule.filter(w => w.is_loi69);
     detail = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between items-center gap-2 text-xs">
-          <span class="font-bold uppercase">Registre Loi 69-21 (${n69} alerte${n69 > 1 ? 's' : ''} ouverte${n69 > 1 ? 's' : ''})</span>
-          <a href="/api/export/loi6921.csv" class="font-semibold text-[var(--primary)] hover:underline">↓ Export DGI CSV</a>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+          <span class="font-bold text-[14px]">Registre Loi 69-21 (${n69} alerte${n69 > 1 ? 's' : ''} ouverte${n69 > 1 ? 's' : ''})</span>
+          <a href="/api/export/loi6921.csv" class="inline-flex items-center gap-1 font-semibold hover:underline" style="color:var(--primary);">${ICONS.down} Export DGI CSV</a>
         </div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[620px]">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Fournisseur</th><th class="py-2 px-2 text-left">ICE</th><th class="py-2 px-2 text-center">Ancienneté</th><th class="py-2 px-2 text-center">Banque</th><th class="py-2 px-3 text-right">TTC (${ui.unit})</th><th class="py-2 px-3 text-center">Action</th></tr></thead>
-          <tbody>${regRows.map(w => `<tr class="border-b border-[var(--card-border)] ${w.is_paid ? 'opacity-65' : ''}"><td class="py-2 px-3 font-semibold">${w.tiers}</td><td class="py-2 px-2 font-mono text-[var(--muted-foreground)]">${w.ice}</td><td class="py-2 px-2 text-center font-mono font-semibold">${w.anciennete}</td><td class="py-2 px-2 text-center font-mono">${w.banque}</td><td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(w.montant)}</td><td class="py-1.5 px-3 text-center"><button onclick="appActions.toggleSchedule(${w.id})" class="px-2.5 py-1 rounded-md border font-semibold whitespace-nowrap ${w.is_paid ? 'tint-success' : 'tint-error'}">${w.is_paid ? '✓ Réglée' : 'Marquer réglée'}</button></td></tr>`).join('')}</tbody>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[620px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Fournisseur</th><th class="py-2.5 px-2 text-left">ICE</th><th class="py-2.5 px-2 text-center">Ancienneté</th><th class="py-2.5 px-2 text-center">Banque</th><th class="py-2.5 px-3 text-right">TTC (${ui.unit})</th><th class="py-2.5 px-4 text-right">Action</th></tr></thead>
+          <tbody>${regRows.map(w => `<tr class="${w.is_paid ? 'opacity-60' : 'hover:bg-[var(--card-subtle)]'}"><td class="py-2.5 px-4 font-semibold">${w.tiers}</td><td class="py-2.5 px-2 font-mono" style="color:var(--muted-foreground);">${w.ice}</td><td class="py-2.5 px-2 text-center font-mono font-semibold">${w.anciennete}</td><td class="py-2.5 px-2 text-center font-mono">${w.banque}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(w.montant)}</td><td class="py-1.5 px-4 text-right"><button onclick="appActions.toggleSchedule(${w.id})" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg border text-xs font-semibold whitespace-nowrap ${w.is_paid ? 'tint-success' : 'tint-error'}">${w.is_paid ? `${ICONS.check} Réglée` : 'Marquer réglée'}</button></td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   }
 
-  const timeline = `
-    <div class="surface-elevated rounded-2xl p-4 space-y-3">
-      <div class="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Frise des Échéances T1</div>
-      <div class="relative pl-5 space-y-3.5 before:content-[''] before:absolute before:left-[6px] before:top-2 before:bottom-2 before:w-px before:bg-[var(--border)]">
-        ${[['10 Janv — CNSS Damancom', 'Déclaration mensuelle salaires & AMO', 'cnss', 'var(--chart-2)'], ['20 Janv — SIMPL-TVA', 'Télépaiement net (Encaissement)', 'tva', 'var(--primary)'], ['31 Janv — Loi 69-21', 'Déclaration trimestrielle délais', 'loi69', 'var(--error)'], ['31 Mars — Acompte IS', '1er acompte provisionnel (25%)', 'is', 'var(--warning)']].map(([title, sub, tab, dot]) => `
-          <button onclick="appActions.setSubTab('posteActive','${tab}')" class="relative w-full text-left block group">
-            <span class="w-3 h-3 rounded-full absolute -left-[19px] top-0.5 border-2 border-[var(--card)]" style="background:${dot};"></span>
-            <div class="text-xs font-bold group-hover:text-[var(--primary)] transition-colors">${title}</div>
-            <div class="text-xs text-[var(--muted-foreground)]">${sub}</div>
-          </button>`).join('')}
-      </div>
-    </div>`;
-
-  const rasCard = `
-    <div class="surface-elevated rounded-2xl p-4 space-y-2.5">
-      <div class="flex items-center justify-between gap-2"><div class="text-xs font-bold uppercase tracking-wide text-[var(--muted-foreground)]">Contrôle RAS TVA (75% / 100%)</div><button onclick="appActions.setSubTab('posteActive','tva')" class="text-xs font-semibold text-[var(--primary)] hover:underline">TVA</button></div>
-      <div class="divide-y divide-[var(--card-border)] text-xs">
-        ${ui.ws.ras_vendors.map(v => `<div class="py-2 flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-semibold truncate">${v.name}</div><div class="text-[var(--muted-foreground)] truncate">${v.attestation_status}</div></div><span class="px-2 py-0.5 rounded-full border font-mono font-bold shrink-0 ${v.ras_rate === '100%' ? 'tint-error' : 'tint-success'}">${v.ras_rate}</span></div>`).join('')}
-      </div>
-    </div>`;
-
   return `
-    <div><h1 class="text-xl sm:text-2xl font-bold tracking-tight">Postes à Suivre — Fiscal &amp; Social</h1><p class="text-xs text-[var(--muted-foreground)] mt-0.5">Tour de contrôle unifiée : TVA (SIMPL), IS &amp; CSS (LF 50-25), Paie/CNSS/IR et délais Loi 69-21</p></div>
+    <div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Postes à Suivre — Fiscal &amp; Social</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Tour de contrôle pleine largeur : TVA (SIMPL), IS &amp; CSS (LF 50-25), Paie/CNSS/IR et délais Loi 69-21</p></div>
     ${selectorCards}
-    <div class="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-      <div class="xl:col-span-8 space-y-4 min-w-0">${detail}</div>
-      <div class="xl:col-span-4 space-y-4 min-w-0">${timeline}${rasCard}</div>
-    </div>`;
+    ${ribbonT1}
+    ${detail}`;
 }
 
 // -------------------- PILIER 5 : DONNÉES, IMPORT RÉEL & AUDIT --------------------
 function renderAudit() {
-  const tabs = subPillBar([{ items: [['import', 'Import Réel & Coffre'], ['mapping', 'Mapping CGNC / PCG'], ['controles', `Contrôles (${ui.ws.controls.passed}/${ui.ws.controls.total})`], ['trail', 'Piste d\'Audit']] }], ui.auditTab, 'auditTab');
+  const tabs = underlineTabs([['import', 'Import Réel & Coffre'], ['mapping', 'Mapping CGNC / PCG'], ['controles', `Contrôles (${ui.ws.controls.passed}/${ui.ws.controls.total})`], ['trail', 'Piste d\'Audit']], ui.auditTab, 'auditTab');
   let body = '';
   if (ui.auditTab === 'import') {
     const rep = ui.lastImportReport;
     body = `
-      <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-        ${[['ERP Maison Menara', 'Prêt (CSV / API)', 'Import encours AR/AP & stocks', 'tint-success'], ['Comptabilité Interne', 'Adaptateur CGNC', 'Mapping auto 8 règles', 'tint-primary'], ['Banques AWB & BCP', 'Relevés PDF / CSV', 'Soldes matin & LCN', 'tint-success'], ['Modele-Marocain-CGNC-v2', 'Excel Natif', '30 onglets synchronisables', 'tint-success']].map(([n, st, d, cls]) => `<div class="surface-elevated rounded-xl p-3.5 space-y-1"><div class="font-bold">${n}</div><span class="inline-block px-2 py-0.5 rounded-full border font-semibold ${cls}">${st}</span><div class="text-[var(--muted-foreground)] pt-0.5">${d}</div></div>`).join('')}
+      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 text-xs">
+        ${[['ERP Maison Menara', 'Prêt · CSV / API', 'Import encours AR/AP & stocks', 'tint-success'], ['Comptabilité Interne', 'Adaptateur CGNC', 'Mapping auto 8 règles', 'tint-primary'], ['Banques AWB & BCP', 'Relevés PDF / CSV', 'Soldes matin & LCN', 'tint-success'], ['Modele-CGNC-v2.xlsx', 'Excel Natif', '30 onglets synchronisables', 'tint-success']].map(([n, st, d, cls]) => `<div class="surface-elevated rounded-2xl p-4 space-y-2"><div class="text-[14px] font-bold">${n}</div><span class="inline-flex px-2 py-0.5 rounded-full border font-semibold ${cls}">${st}</span><div style="color:var(--muted-foreground);">${d}</div></div>`).join('')}
       </div>
-      <div class="surface-elevated rounded-2xl p-4 space-y-3 text-xs">
-        <div class="flex flex-wrap justify-between items-center gap-3">
-          <div>
-            <div class="font-bold uppercase">Import Réel de Fichiers (.csv Balance, .xlsx CGNC, .pdf Liasses)</div>
-            <div class="text-[var(--muted-foreground)] mt-0.5">Auto-détection 2 signaux Classes 6–7, mapping CGNC et archivage SQLite (${ui.ws.tb_count} lignes en base).</div>
-          </div>
-          <div class="flex flex-wrap gap-2">
-            <label class="px-3 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold cursor-pointer hover:opacity-90">
-              ↑ Importer CSV / XLSX / PDF
-              <input type="file" accept=".csv,.xlsx,.pdf" class="hidden" onchange="appActions.handleFileUpload(this)" />
-            </label>
-            <button onclick="appActions.syncExcel()" class="px-3 py-1.5 rounded-lg border border-[var(--primary)] text-[var(--primary)] bg-[var(--card)] font-semibold hover:bg-[var(--background)]">⟳ Synchroniser Modele-Marocain-CGNC-v2.xlsx</button>
-          </div>
+      <div class="surface-elevated rounded-2xl p-6 border-2 border-dashed flex flex-col items-center text-center gap-3" style="border-color:var(--border);">
+        <div class="w-11 h-11 rounded-2xl flex items-center justify-center tint-primary border">${ICONS.upload}</div>
+        <div>
+          <div class="text-sm font-bold">Import Réel de Fichiers (.csv Balance, .xlsx CGNC, .pdf Liasses)</div>
+          <div class="text-xs mt-1" style="color:var(--muted-foreground);">Auto-détection Classes 6–7, mapping CGNC et archivage SQLite (${ui.ws.tb_count} lignes en base).</div>
         </div>
-        ${rep ? `<div class="p-3 rounded-xl border tint-success space-y-1"><div class="font-bold">✓ ${rep.filename} — ${rep.status}</div><div>Convention : <strong>${rep.convention}</strong> ${rep.sheet_count ? `· ${rep.sheet_count} onglets · ${rep.formula_count} formules` : ''} ${rep.line_count ? `· ${rep.line_count} lignes importées (${rep.mapped_count} mappées)` : ''} ${rep.pages ? `· ${rep.pages} page(s)` : ''}</div></div>` : ''}
-        <div class="flex flex-wrap gap-2 pt-2 border-t border-[var(--card-border)]">
-          <a href="/api/export/pack-conseil.html?ratios=${encodeURIComponent(ui.ratioSelected.join(','))}&mode=${encodeURIComponent(ui.ratioCompareMode)}&year=${ui.selectedYear}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold hover:border-[var(--primary)]">↗ Pack Conseil Imprimable</a>
-          <a href="/api/export/cgnc.csv" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold hover:border-[var(--primary)]">↓ Export CGNC (.csv)</a>
-          <a href="/api/export/simpl-tva.csv" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold hover:border-[var(--primary)]">↓ Export SIMPL-TVA (.csv)</a>
-          <a href="/api/export/loi6921.csv" class="px-3 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] font-semibold hover:border-[var(--primary)]">↓ Export Loi 69-21 (.csv)</a>
+        <div class="flex flex-wrap justify-center gap-2 pt-1">
+          <label class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-92" style="background:var(--primary);color:var(--primary-foreground);">
+            ${ICONS.upload.replace('w-5 h-5', 'w-3.5 h-3.5')} Choisir CSV / XLSX / PDF
+            <input type="file" accept=".csv,.xlsx,.pdf" class="hidden" onchange="appActions.handleFileUpload(this)" />
+          </label>
+          <button onclick="appActions.syncExcel()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-xs font-semibold">${ICONS.refresh} Synchroniser CGNC-v2.xlsx</button>
         </div>
+        ${rep ? `<div class="w-full max-w-xl p-3 rounded-xl border tint-success text-xs text-left"><div class="font-bold">✓ ${rep.filename} — ${rep.status}</div><div>Convention : <strong>${rep.convention}</strong> ${rep.sheet_count ? `· ${rep.sheet_count} onglets · ${rep.formula_count} formules` : ''} ${rep.line_count ? `· ${rep.line_count} lignes (${rep.mapped_count} mappées)` : ''} ${rep.pages ? `· ${rep.pages} page(s)` : ''}</div></div>` : ''}
+      </div>
+      <div class="flex flex-wrap gap-2 text-xs">
+        <a href="/api/export/cgnc.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export CGNC (.csv)</a>
+        <a href="/api/export/simpl-tva.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export SIMPL-TVA (.csv)</a>
+        <a href="/api/export/loi6921.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export Loi 69-21 (.csv)</a>
       </div>
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Coffre Documents &amp; Liasses (${ui.ws.documents.length} fichiers)</div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[580px]">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Fichier</th><th class="py-2 px-3 text-left">Type</th><th class="py-2 px-2 text-center">Ex.</th><th class="py-2 px-3 text-left">Convention / Note</th><th class="py-2 px-2 text-center">Taille</th><th class="py-2 px-3 text-right">Statut</th></tr></thead>
-          <tbody>${ui.ws.documents.map(f => `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-medium">${f.filename}</td><td class="py-2 px-3 text-[var(--muted-foreground)]">${f.doc_type}</td><td class="py-2 px-2 text-center font-mono">${f.fiscal_year}</td><td class="py-2 px-3 text-[var(--muted-foreground)]">${f.detected_convention || '—'}</td><td class="py-2 px-2 text-center font-mono text-[var(--muted-foreground)]">${f.file_size}</td><td class="py-2 px-3 text-right"><span class="px-2 py-0.5 rounded-full border font-semibold ${f.status === 'Alerte' ? 'tint-error' : 'tint-success'}">${f.status}</span></td></tr>`).join('')}</tbody>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Coffre Documents &amp; Liasses (${ui.ws.documents.length} fichiers)</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[580px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Fichier</th><th class="py-2.5 px-3 text-left">Type</th><th class="py-2.5 px-2 text-center">Ex.</th><th class="py-2.5 px-3 text-left">Convention / Note</th><th class="py-2.5 px-2 text-center">Taille</th><th class="py-2.5 px-4 text-right">Statut</th></tr></thead>
+          <tbody>${ui.ws.documents.map(f => `<tr><td class="py-2.5 px-4 font-medium">${f.filename}</td><td class="py-2.5 px-3" style="color:var(--muted-foreground);">${f.doc_type}</td><td class="py-2.5 px-2 text-center font-mono">${f.fiscal_year}</td><td class="py-2.5 px-3" style="color:var(--muted-foreground);">${f.detected_convention || '—'}</td><td class="py-2.5 px-2 text-center font-mono" style="color:var(--subtle-foreground);">${f.file_size}</td><td class="py-2.5 px-4 text-right"><span class="px-2 py-0.5 rounded-full border font-semibold ${f.status === 'Alerte' ? 'tint-error' : 'tint-success'}">${f.status}</span></td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   } else if (ui.auditTab === 'mapping') {
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between items-center gap-2 text-xs">
-          <span class="font-bold uppercase">Table de Mapping CGNC / PCG (${ui.ws.mappings.length} règles persistées)</span>
-          <button onclick="appActions.openAddMappingModal()" class="px-2.5 py-1 rounded-md bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">+ Ajouter règle</button>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2">
+          <span class="font-bold text-[14px]">Table de Mapping CGNC / PCG (${ui.ws.mappings.length} règles)</span>
+          <button onclick="appActions.openAddMappingModal()" class="px-3 h-8 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">+ Ajouter règle</button>
         </div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[600px]">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Compte Interne</th><th class="py-2 px-3 text-left">Libellé</th><th class="py-2 px-3 text-left">CGNC Officiel</th><th class="py-2 px-3 text-left">Note d'audit</th></tr></thead>
-          <tbody>${ui.ws.mappings.map(m => `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-mono font-semibold text-[var(--warning)]">${m.internal_code}</td><td class="py-2 px-3">${m.label}</td><td class="py-2 px-3 font-mono font-semibold text-[var(--success)]">${m.official_cgnc}</td><td class="py-2 px-3 text-[var(--muted-foreground)]">${m.audit_note}</td></tr>`).join('')}</tbody>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[600px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Compte Interne</th><th class="py-2.5 px-3 text-left">Libellé</th><th class="py-2.5 px-3 text-left">CGNC Officiel</th><th class="py-2.5 px-4 text-left">Note d'audit</th></tr></thead>
+          <tbody>${ui.ws.mappings.map(m => `<tr><td class="py-2.5 px-4 font-mono font-semibold" style="color:var(--warning);">${m.internal_code}</td><td class="py-2.5 px-3">${m.label}</td><td class="py-2.5 px-3 font-mono font-semibold" style="color:var(--success);">${m.official_cgnc}</td><td class="py-2.5 px-4" style="color:var(--muted-foreground);">${m.audit_note}</td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   } else if (ui.auditTab === 'controles') {
     const items = ui.ws.controls.items.filter(r => ui.ctrlFilter === 'Tous' || r.criticite === ui.ctrlFilter);
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] flex flex-wrap justify-between items-center gap-2 text-xs">
-          <span class="font-bold uppercase">Contrôle Erreurs (${ui.ws.controls.passed}/${ui.ws.controls.total} · ${ui.ws.controls.critical_failures} échec critique)</span>
-          <div class="flex gap-1">${['Tous', 'Critique', 'Majeur', 'Info'].map(f => `<button onclick="appActions.setSubTab('ctrlFilter','${f}')" class="px-2.5 py-0.5 rounded-md border font-semibold ${ui.ctrlFilter === f ? 'tint-primary' : 'border-[var(--card-border)]'}">${f}</button>`).join('')}</div>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+          <span class="font-bold text-[14px]">Contrôle Erreurs (${ui.ws.controls.passed}/${ui.ws.controls.total} · ${ui.ws.controls.critical_failures} échec critique)</span>
+          <div class="flex gap-1">${['Tous', 'Critique', 'Majeur', 'Info'].map(f => `<button onclick="appActions.setSubTab('ctrlFilter','${f}')" class="px-2.5 h-7 rounded-lg border font-semibold ${ui.ctrlFilter === f ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">${f}</button>`).join('')}</div>
         </div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[660px]">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Module</th><th class="py-2 px-3 text-left">Contrôle</th><th class="py-2 px-2 text-right">Réel</th><th class="py-2 px-2 text-right">Attendu</th><th class="py-2 px-2 text-right">Écart</th><th class="py-2 px-2 text-center">Criticité</th><th class="py-2 px-3 text-center">Statut</th></tr></thead>
-          <tbody>${items.map(r => `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-mono text-[var(--muted-foreground)]">${r.module}</td><td class="py-2 px-3 font-medium">${r.controle}</td><td class="py-2 px-2 text-right font-mono tabular">${r.reel}</td><td class="py-2 px-2 text-right font-mono tabular">${r.attendu}</td><td class="py-2 px-2 text-right font-mono tabular">${r.ecart}</td><td class="py-2 px-2 text-center">${r.criticite}</td><td class="py-2 px-3 text-center"><span class="px-2 py-0.5 rounded-full border font-semibold ${r.statut === 'OK' || r.statut === 'Prêt' ? 'tint-success' : 'tint-warning'}">${r.statut}</span></td></tr>`).join('')}</tbody>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[660px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Module</th><th class="py-2.5 px-3 text-left">Contrôle</th><th class="py-2.5 px-2 text-right">Réel</th><th class="py-2.5 px-2 text-right">Attendu</th><th class="py-2.5 px-2 text-right">Écart</th><th class="py-2.5 px-2 text-center">Criticité</th><th class="py-2.5 px-4 text-right">Statut</th></tr></thead>
+          <tbody>${items.map(r => `<tr><td class="py-2.5 px-4 font-mono" style="color:var(--subtle-foreground);">${r.module}</td><td class="py-2.5 px-3 font-medium">${r.controle}</td><td class="py-2.5 px-2 text-right font-mono tabular">${r.reel}</td><td class="py-2.5 px-2 text-right font-mono tabular">${r.attendu}</td><td class="py-2.5 px-2 text-right font-mono tabular">${r.ecart}</td><td class="py-2.5 px-2 text-center">${r.criticite}</td><td class="py-2.5 px-4 text-right"><span class="px-2 py-0.5 rounded-full border font-semibold ${r.statut === 'OK' || r.statut === 'Prêt' ? 'tint-success' : 'tint-warning'}">${r.statut}</span></td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   } else {
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--background)] text-xs font-bold uppercase">Piste d'Audit Immuable (40 dernières actions SQLite)</div>
-        <div class="overflow-x-auto"><table class="w-full text-xs fin-table border-collapse min-w-[640px]">
-          <thead><tr class="bg-[var(--background)] border-b border-[var(--border)] text-[var(--muted-foreground)]"><th class="py-2 px-3 text-left">Horodatage UTC</th><th class="py-2 px-3 text-left">Utilisateur</th><th class="py-2 px-2 text-center">Rôle</th><th class="py-2 px-3 text-left">Action</th><th class="py-2 px-3 text-left">Détails</th></tr></thead>
-          <tbody>${ui.ws.audit_logs.map(a => `<tr class="border-b border-[var(--card-border)]"><td class="py-2 px-3 font-mono text-[var(--muted-foreground)] whitespace-nowrap">${a.timestamp.replace('T', ' ').replace('Z', '')}</td><td class="py-2 px-3 font-semibold whitespace-nowrap">${a.user_name}</td><td class="py-2 px-2 text-center"><span class="px-2 py-0.5 rounded border tint-primary font-mono">${a.user_role}</span></td><td class="py-2 px-3 font-mono font-semibold">${a.action}</td><td class="py-2 px-3 font-mono text-[var(--muted-foreground)] truncate max-w-[340px]">${a.details_json}</td></tr>`).join('')}</tbody>
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Piste d'Audit Immuable (40 dernières actions SQLite)</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[640px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Horodatage UTC</th><th class="py-2.5 px-3 text-left">Utilisateur</th><th class="py-2.5 px-2 text-center">Rôle</th><th class="py-2.5 px-3 text-left">Action</th><th class="py-2.5 px-4 text-left">Détails</th></tr></thead>
+          <tbody>${ui.ws.audit_logs.map(a => `<tr><td class="py-2.5 px-4 font-mono whitespace-nowrap" style="color:var(--subtle-foreground);">${a.timestamp.replace('T', ' ').replace('Z', '')}</td><td class="py-2.5 px-3 font-semibold whitespace-nowrap">${a.user_name}</td><td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded border tint-primary font-mono">${a.user_role}</span></td><td class="py-2.5 px-3 font-mono font-semibold">${a.action}</td><td class="py-2.5 px-4 font-mono truncate max-w-[340px]" style="color:var(--muted-foreground);">${a.details_json}</td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   }
-  return `<div><h1 class="text-xl sm:text-2xl font-bold tracking-tight">Données, Import Réel &amp; Audit</h1><p class="text-xs text-[var(--muted-foreground)] mt-0.5">Import CSV/XLSX/PDF persisté en base SQLite, exports Conseil/DGI, Mapping CGNC et Piste d'Audit</p></div>${tabs}${body}`;
+  return `<div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Données, Import Réel &amp; Audit</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Import CSV / XLSX / PDF persisté en SQLite, exports DGI, Mapping CGNC et Piste d'Audit</p></div>${tabs}${body}`;
 }
 
 function renderMain() {
   if (!ui.ws) return;
+  window.chartTip?.reset();
   const html = ui.fullPilotes
     ? renderFullPilotes()
     : ({ jour: renderJour, etats: renderEtats, treso: renderTreso, postes: renderPostes, audit: renderAudit }[ui.activePillar] || renderEtats)();
@@ -1074,29 +1260,19 @@ async function applyWorkspace(promise, toastMsg = '') {
 // -------------------- ACTIONS EXPOSÉES AU DOM --------------------
 window.appActions = {
   navigate(id) { ui.fullPilotes = false; ui.activePillar = id; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  toggleSidebar() {
+    ui.sbCollapsed = !ui.sbCollapsed;
+    localStorage.setItem('menara_sb_collapsed', ui.sbCollapsed ? '1' : '0');
+    renderNav();
+  },
   jumpControls() { ui.fullPilotes = false; ui.activePillar = 'audit'; ui.auditTab = 'controles'; renderAll(); },
   jumpPoste(tab) { ui.posteActive = tab; ui.activePillar = 'postes'; ui.fullPilotes = false; renderAll(); },
   handleAlertAction(type, target) {
     ui.fullPilotes = false;
-    if (type === 'poste') {
-      ui.posteActive = target;
-      ui.activePillar = 'postes';
-      renderAll();
-    } else if (type === 'pillar') {
-      ui.activePillar = target;
-      if (target === 'treso') ui.tresoTab = 'stress';
-      renderAll();
-    } else if (type === 'ratio') {
-      ui.activePillar = 'etats';
-      ui.etatsTab = 'ratios';
-      ui.ratioViewMode = 'categories';
-      renderAll();
-      this.openRatioDetail(target);
-    } else if (type === 'cloture') {
-      ui.activePillar = 'etats';
-      ui.etatsTab = 'cloture';
-      renderAll();
-    }
+    if (type === 'poste') { ui.posteActive = target; ui.activePillar = 'postes'; renderAll(); }
+    else if (type === 'pillar') { ui.activePillar = target; if (target === 'treso') ui.tresoTab = 'stress'; renderAll(); }
+    else if (type === 'ratio') { ui.activePillar = 'etats'; ui.etatsTab = 'ratios'; ui.ratioViewMode = 'categories'; renderAll(); this.openRatioDetail(target); }
+    else if (type === 'cloture') { ui.activePillar = 'etats'; ui.etatsTab = 'cloture'; renderAll(); }
   },
   selectCloseMonth(idx) { ui.selectedCloseMonth = Number(idx); renderMain(); },
   lockSelectedMonth() {
@@ -1110,27 +1286,32 @@ window.appActions = {
   },
   setSubTab(key, val) { ui[key] = val; renderMain(); },
   setRatioCatFilter(cat) { ui.ratioCatFilter = cat; renderMain(); },
+  setRatioQuery(q) {
+    ui.ratioQuery = q;
+    const pos = document.getElementById('ratioSearchInput')?.selectionStart ?? q.length;
+    renderMain();
+    const el = document.getElementById('ratioSearchInput');
+    if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+  },
   setRatioViewMode(mode) { ui.ratioViewMode = mode; ui.ratioAddMenuOpen = false; renderMain(); },
-  setRatioCompareMode(mode) { ui.ratioCompareMode = mode; renderMain(); },
+  setRatioCompareMode(mode) { ui.ratioCompareMode = mode; updateControlsUI(); renderMain(); },
   toggleRatioAddMenu() { ui.ratioAddMenuOpen = !ui.ratioAddMenuOpen; renderMain(); },
   toggleRatioSelect(key, ev) {
     if (ev) ev.stopPropagation();
     const idx = ui.ratioSelected.indexOf(key);
-    if (idx >= 0) {
-      ui.ratioSelected.splice(idx, 1);
-    } else {
-      if (ui.ratioSelected.length >= 4) {
-        showToast('Maximum 4 ratios dans le comparateur — retirez-en un d\'abord.');
-        return;
-      }
+    if (idx >= 0) ui.ratioSelected.splice(idx, 1);
+    else {
+      if (ui.ratioSelected.length >= 4) { showToast('Maximum 4 ratios dans le comparateur — retirez-en un d\'abord.'); return; }
       ui.ratioSelected.push(key);
     }
     ui.ratioAddMenuOpen = false;
+    updateControlsUI();
     renderMain();
   },
   clearRatioSelection() {
     ui.ratioSelected = [];
     if (ui.ratioViewMode === 'compare') ui.ratioViewMode = 'categories';
+    updateControlsUI();
     renderMain();
   },
   applyRatioPack(packId) {
@@ -1138,7 +1319,8 @@ window.appActions = {
     if (!pack) return;
     ui.ratioSelected = [...pack.keys];
     ui.ratioCatFilter = 'all';
-    showToast(`${pack.label} sélectionné (${pack.keys.length} ratios)`);
+    updateControlsUI();
+    showToast(`Pack ${pack.label} sélectionné (${pack.keys.length} ratios)`);
     renderMain();
   },
   openRatioDetail(key) {
@@ -1155,19 +1337,12 @@ window.appActions = {
   setYear(y) { ui.selectedYear = Number(y); updateControlsUI(); renderMain(); },
   setUnit(u) { ui.unit = u; updateControlsUI(); renderMain(); if (ui.pilotesOpen) renderPilotesImpact(); },
   toggleExp(g) { ui.expanded[g] = !ui.expanded[g]; renderMain(); },
-  toggleMobileRibbon() {
-    ui.mobileRibbonOpen = !ui.mobileRibbonOpen;
-    const rc = document.getElementById('ribbonControls');
-    rc.classList.toggle('hidden', !ui.mobileRibbonOpen);
-    rc.classList.toggle('flex', ui.mobileRibbonOpen);
-    document.getElementById('mobileRibbonChev').textContent = ui.mobileRibbonOpen ? '▴' : '▾';
-  },
   toggleTheme() {
     const cur = document.documentElement.getAttribute('data-theme') || 'light';
     const nxt = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.setAttribute('data-theme', nxt);
     localStorage.setItem('menara_theme', nxt);
-    document.getElementById('btnTheme').textContent = nxt === 'dark' ? '☀' : '☾';
+    hydrateStaticIcons();
   },
   togglePilotesPane(force) {
     ui.pilotesOpen = typeof force === 'boolean' ? force : !ui.pilotesOpen;
@@ -1177,19 +1352,19 @@ window.appActions = {
   },
   setPilotesTab(t) { ui.pilotesPaneTab = t; renderPilotesPane(); },
   openPilotesTab(t) { ui.pilotesPaneTab = t || 'cgnc'; ui.pilotesOpen = true; updatePilotesPaneUI(); renderPilotesPane(); },
-  openFullPilotes() { ui.prevPillar = ui.activePillar; ui.fullPilotes = true; ui.pilotesOpen = false; updatePilotesPaneUI(); renderMain(); },
+  openFullPilotes() { ui.prevPillar = ui.activePillar; ui.fullPilotes = true; ui.pilotesOpen = false; updatePilotesPaneUI(); updateControlsUI(); renderMain(); },
   closeFullPilotes() { ui.fullPilotes = false; ui.activePillar = ui.prevPillar || 'etats'; renderAll(); },
 
   // Mutations persistées API
   activateScenario(slug) { applyWorkspace(api.activateScenario(slug, ui.stressId), `Scénario activé : ${slug}`); },
   resetScenario() { applyWorkspace(api.resetScenario(ui.stressId), 'Pilotes réinitialisés (Central)'); },
   updatePilot(key, raw) {
-    const val = key === 'tvaRegime' ? raw : parseFloat(raw);
+    const val = key === 'tvaRegime' ? raw : parseNumInput(raw);
     if (key !== 'tvaRegime' && isNaN(val)) return;
     applyWorkspace(api.patchScenario({ pilotes: { [key]: val } }, ui.stressId), `Pilote ${key} = ${val} sauvegardé`);
   },
   updateH13(field, idx, raw) {
-    const v = parseFloat(raw);
+    const v = parseNumInput(raw);
     if (isNaN(v)) return;
     const h = structuredClone(ui.ws.active_scenario.h13s);
     if (idx === null) h[field] = v;
@@ -1197,27 +1372,35 @@ window.appActions = {
     applyWorkspace(api.patchScenario({ h13s: h }, ui.stressId), 'Hypothèses 13S sauvegardées');
   },
   updateBudget(k, raw) {
-    const v = parseFloat(raw);
+    const v = parseNumInput(raw);
     if (isNaN(v)) return;
     applyWorkspace(api.patchScenario({ budget_2026: { [k]: v } }, ui.stressId), 'Budget 2026 mis à jour');
   },
   updateReconcil(k, raw) { applyWorkspace(api.patchScenario({ reconcil: { [k]: raw } }, ui.stressId), 'Réconciliation sauvegardée'); },
   updateProfile(who, k, raw) {
-    const v = parseFloat(raw);
+    const v = parseNumInput(raw);
     if (isNaN(v)) return;
     applyWorkspace(api.patchScenario({ [who]: { [k]: v } }, ui.stressId), 'Courbe AR/AP mise à jour');
   },
   setStress(id) { ui.stressId = id; applyWorkspace(api.getWorkspace(id)); },
   updateDaily(field, raw) {
-    const v = parseFloat(raw);
+    const v = parseNumInput(raw);
     if (isNaN(v)) return;
     applyWorkspace(api.patchDaily({ [field]: v }), 'Position bancaire du jour enregistrée');
   },
   toggleSchedule(id) { applyWorkspace(api.toggleSchedule(id), 'Pointage enregistré en base SQLite'); },
   cycleTask(id) { applyWorkspace(api.cycleTask(id), 'Statut tâche mis à jour'); },
   updateRecu(mod, idx, raw) {
-    const v = raw === '' ? null : parseFloat(raw);
-    applyWorkspace(api.upsertRecu(mod, idx, isNaN(v) ? null : v), 'Zone Reçu enregistrée');
+    const v = String(raw).trim() === '' ? null : parseNumInput(raw);
+    applyWorkspace(api.upsertRecu(mod, idx, v !== null && !isNaN(v) ? v : null), 'Zone Reçu enregistrée');
+  },
+  updateRecuUnit(mod, idx, raw) {
+    const s = String(raw).trim();
+    if (!s) { applyWorkspace(api.upsertRecu(mod, idx, null), 'Zone Reçu effacée'); return; }
+    const n = parseNumInput(s);
+    if (isNaN(n)) return;
+    const mad = ui.unit === 'MDH' ? n * 1e6 : ui.unit === 'kMAD' ? n * 1e3 : n;
+    applyWorkspace(api.upsertRecu(mod, idx, Math.round(mad)), 'Zone Reçu enregistrée');
   },
   async handleFileUpload(input) {
     const file = input.files?.[0];
@@ -1246,19 +1429,52 @@ window.appActions = {
     }
   },
 
-  // Traçabilité & Copilot
+  // Command Palette ⌘K unifiée
+  openCmdK() {
+    document.getElementById('cmdkBackdrop').classList.remove('hidden');
+    document.getElementById('cmdkInput').value = '';
+    this.renderCmdK();
+    setTimeout(() => document.getElementById('cmdkInput').focus(), 20);
+  },
+  closeCmdK() { document.getElementById('cmdkBackdrop').classList.add('hidden'); },
+  renderCmdK() {
+    const q = (document.getElementById('cmdkInput')?.value || '').trim().toLowerCase();
+    const navMatches = PILLARS.filter(p => !q || p.lbl.toLowerCase().includes(q));
+    const ratioMatches = ALL_RATIO_KEYS.filter(k => !q || RATIO_META[k].label.toLowerCase().includes(q)).slice(0, q ? 6 : 4);
+    document.getElementById('cmdkBody').innerHTML = `
+      <div class="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Navigation</div>
+      ${navMatches.map(p => `<button onclick="appActions.navigate('${p.id}');appActions.closeCmdK()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs font-medium"><span style="color:var(--muted-foreground);">${ICONS[p.icon]}</span><span>${p.lbl}</span></button>`).join('')}
+      <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Ratios CGNC</div>
+      ${ratioMatches.map(k => `<button onclick="appActions.openRatioDetail('${k}');appActions.closeCmdK()" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs"><span class="font-medium">${RATIO_META[k].label}</span><span class="font-mono" style="color:var(--subtle-foreground);">Cible ${RATIO_META[k].target}</span></button>`).join('')}
+      <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide flex items-center justify-between" style="color:var(--primary);">
+        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot Financier (SQLite live)</span>
+        <button onclick="appActions.closeCmdK();appActions.openCopilot()" class="font-medium normal-case hover:underline" style="color:var(--muted-foreground);">Ouvrir tiroir complet →</button>
+      </div>
+      <div class="px-2 pb-2 space-y-1.5">
+        ${q ? `<button onclick="appActions.cmdkAskCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold border tint-primary">Interroger Copilot : « ${q} »</button>` : `<button onclick="appActions.closeCmdK();appActions.openCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)]" style="color:var(--muted-foreground);">Ex : Impact ciment +2 %, DSO +10 jours, Seuil IS 100 MDH…</button>`}
+      </div>`;
+  },
+  cmdkAskCopilot() {
+    const q = (document.getElementById('cmdkInput')?.value || '').trim();
+    if (!q) return;
+    this.closeCmdK();
+    this.openCopilot();
+    this.askCop(q);
+  },
+
+  // Traçabilité & Copilot complet
   inspectCell(ref, label, valStr, formula, pilotTab = 'cgnc') {
     document.getElementById('auditTitle').textContent = `${ref} — ${label}`;
     document.getElementById('auditBody').innerHTML = `
-      <div class="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--background)] space-y-1"><div class="text-xs font-semibold uppercase text-[var(--muted-foreground)]">Valeur calculée (${ui.unit})</div><div class="text-2xl font-mono font-bold tabular text-[var(--primary)]">${valStr}</div></div>
-      <div class="p-3.5 rounded-xl border border-[var(--border)] bg-[var(--card)] space-y-1.5"><div class="text-xs font-semibold uppercase text-[var(--muted-foreground)]">Formule &amp; Règle CGNC v2</div><div class="font-mono leading-relaxed">${formula}</div></div>
+      <div class="p-3.5 rounded-xl surface-subtle space-y-1"><div class="text-xs font-semibold uppercase" style="color:var(--subtle-foreground);">Valeur calculée (${ui.unit})</div><div class="text-2xl font-mono font-bold tabular" style="color:var(--primary);">${valStr}</div></div>
+      <div class="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-1.5"><div class="text-xs font-semibold uppercase" style="color:var(--subtle-foreground);">Formule &amp; Règle CGNC v2</div><div class="font-mono leading-relaxed">${formula}</div></div>
       <div class="p-3.5 rounded-xl border tint-success space-y-1"><div class="font-semibold">Statut d'audit : CONTRÔLÉ (${ui.ws.controls.passed}/${ui.ws.controls.total})</div><div>Scénario : <strong>${ui.ws.active_scenario.name}</strong> · Menara Préfa Global</div></div>
-      <button onclick="appActions.closeAudit(); appActions.openPilotesTab('${pilotTab}')" class="w-full py-2.5 px-3 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold hover:opacity-90 flex items-center justify-center gap-2"><span>⚙ Modifier le pilote associé</span><span>→</span></button>`;
+      <button onclick="appActions.closeAudit(); appActions.openPilotesTab('${pilotTab}')" class="w-full py-2.5 px-3 rounded-lg font-semibold hover:opacity-92 flex items-center justify-center gap-2" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.sliders}<span>Modifier le pilote associé</span>${ICONS.arrowRight}</button>`;
     document.getElementById('auditDrawer').classList.remove('hidden');
   },
   closeAudit() { document.getElementById('auditDrawer').classList.add('hidden'); },
   openCopilot() {
-    document.getElementById('copilotChips').innerHTML = ['Impact ciment +2%', 'DSO +10 jours', 'Point bas stress combiné', 'Seuil IS 100 MDH', 'Alertes Loi 69-21', 'Écarts budget'].map(q => `<button onclick="appActions.askCop('${q}')" class="px-2.5 py-1 rounded-full border border-[var(--border)] bg-[var(--background)] text-xs hover:border-[var(--primary)]">${q}</button>`).join('');
+    document.getElementById('copilotChips').innerHTML = ['Impact ciment +2%', 'DSO +10 jours', 'Point bas stress combiné', 'Seuil IS 100 MDH', 'Alertes Loi 69-21', 'Écarts budget'].map(q => `<button onclick="appActions.askCop('${q}')" class="px-2.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card-subtle)] text-xs hover:border-[var(--primary)]">${q}</button>`).join('');
     renderCop();
     document.getElementById('copilotBackdrop').classList.remove('hidden');
     setTimeout(() => document.getElementById('copilotInput').focus(), 50);
@@ -1286,8 +1502,8 @@ window.appActions = {
   closeModal() { document.getElementById('modalBackdrop').classList.add('hidden'); },
   openRoleModal() {
     this.openModal('Profil & Rôle RBAC (Sécurité)', `
-      <p class="text-[var(--muted-foreground)]">Sélectionnez un rôle pour tester les permissions serveur (le rôle <strong>LECTURE / CAC</strong> bloque toute écriture avec HTTP 403).</p>
-      <div class="space-y-2">${ui.ws.users.map(u => `<button onclick="appActions.switchRole('${u.email}')" class="w-full p-2.5 rounded-xl border flex items-center justify-between text-left ${u.email === ui.ws.user.email ? 'tint-primary font-semibold' : 'border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)]'}"><div><div>${u.full_name}</div><div class="text-[var(--muted-foreground)] font-mono">${u.email}</div></div><span class="px-2 py-0.5 rounded border font-mono">${u.role}</span></button>`).join('')}</div>`);
+      <p style="color:var(--muted-foreground);">Sélectionnez un rôle pour tester les permissions serveur (le rôle <strong>LECTURE / CAC</strong> bloque toute écriture avec HTTP 403).</p>
+      <div class="space-y-2">${ui.ws.users.map(u => `<button onclick="appActions.switchRole('${u.email}')" class="w-full p-2.5 rounded-xl border flex items-center justify-between text-left ${u.email === ui.ws.user.email ? 'tint-primary font-semibold' : 'border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)]'}"><div><div>${u.full_name}</div><div class="font-mono" style="color:var(--muted-foreground);">${u.email}</div></div><span class="px-2 py-0.5 rounded border font-mono">${u.role}</span></button>`).join('')}</div>`);
   },
   async switchRole(email) {
     try {
@@ -1300,8 +1516,8 @@ window.appActions = {
   openCloneModal() {
     this.openModal('Sauvegarder une version du scénario', `
       <form onsubmit="appActions.submitClone(event)" class="space-y-3">
-        <label class="block"><span class="font-semibold">Nom de la version</span><input id="cloneNameInp" required placeholder="Ex: Forecast T2 — Hausse Ciment" class="mt-1 w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
-        <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Sauvegarder en base SQLite</button>
+        <label class="block"><span class="font-semibold">Nom de la version</span><input id="cloneNameInp" required placeholder="Ex: Forecast T2 — Hausse Ciment" class="mt-1 w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
+        <button type="submit" class="w-full py-2 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Sauvegarder en base SQLite</button>
       </form>`);
   },
   submitClone(e) {
@@ -1314,14 +1530,14 @@ window.appActions = {
     this.openModal('Ajouter un flux à l\'échéancier S1', `
       <form onsubmit="appActions.submitFlow(event)" class="space-y-2.5">
         <div class="grid grid-cols-2 gap-2">
-          <input id="flDate" required value="Ven 25/12" placeholder="Date" class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-          <select id="flBanque" class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5"><option value="AWB">AWB</option><option value="BCP">BCP</option></select>
+          <input id="flDate" required value="Ven 25/12" placeholder="Date" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+          <select id="flBanque" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5"><option value="AWB">AWB</option><option value="BCP">BCP</option></select>
         </div>
-        <input id="flTiers" required placeholder="Tiers / Fournisseur / Client" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <input id="flNature" required placeholder="Nature (ex: Béton, LCN chantier…)" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <input id="flMontant" required type="number" step="50000" placeholder="Montant TTC (MAD)" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <div class="flex gap-4 pt-1"><label class="flex items-center gap-1.5"><input id="flIn" type="checkbox" /> Encaissement (+)</label><label class="flex items-center gap-1.5"><input id="fl69" type="checkbox" /> Alerte Loi 69-21</label></div>
-        <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Enregistrer le flux</button>
+        <input id="flTiers" required placeholder="Tiers / Fournisseur / Client" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <input id="flNature" required placeholder="Nature (ex: Béton, LCN chantier…)" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <input id="flMontant" required type="number" step="50000" placeholder="Montant TTC (MAD)" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <div class="flex gap-4 pt-1"><label class="flex items-center gap-1.5"><input id="flIn" type="checkbox" class="cb-custom" /> Encaissement (+)</label><label class="flex items-center gap-1.5"><input id="fl69" type="checkbox" class="cb-custom" /> Alerte Loi 69-21</label></div>
+        <button type="submit" class="w-full py-2 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer le flux</button>
       </form>`);
   },
   submitFlow(e) {
@@ -1343,12 +1559,12 @@ window.appActions = {
     this.openModal('Nouvelle tâche DAF', `
       <form onsubmit="appActions.submitTask(event)" class="space-y-2.5">
         <div class="grid grid-cols-2 gap-2">
-          <input id="tkEch" required placeholder="Échéance (ex: 16h00)" class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-          <input id="tkPole" required placeholder="Pôle (ex: Trésorerie)" class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
+          <input id="tkEch" required placeholder="Échéance (ex: 16h00)" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+          <input id="tkPole" required placeholder="Pôle (ex: Trésorerie)" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
         </div>
-        <input id="tkTache" required placeholder="Description de la tâche" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <input id="tkResp" required value="M. Tazi" placeholder="Responsable" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Ajouter à la cadence ${ui.orgCadence}</button>
+        <input id="tkTache" required placeholder="Description de la tâche" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <input id="tkResp" required value="M. Tazi" placeholder="Responsable" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <button type="submit" class="w-full py-2 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Ajouter à la cadence ${ui.orgCadence}</button>
       </form>`);
   },
   submitTask(e) {
@@ -1361,12 +1577,12 @@ window.appActions = {
     this.openModal('Ajouter une règle de Mapping CGNC', `
       <form onsubmit="appActions.submitMapping(event)" class="space-y-2.5">
         <div class="grid grid-cols-2 gap-2">
-          <input id="mpInt" required placeholder="Code interne (ex: 6129)" class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-          <input id="mpOff" required placeholder="CGNC officiel (ex: 61219)" class="rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
+          <input id="mpInt" required placeholder="Code interne (ex: 6129)" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+          <input id="mpOff" required placeholder="CGNC officiel (ex: 61219)" class="rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
         </div>
-        <input id="mpLbl" required placeholder="Libellé du compte" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <input id="mpNote" placeholder="Note d'audit" class="w-full rounded-lg border border-[var(--border)] bg-[var(--background)] px-2.5 py-1.5" />
-        <button type="submit" class="w-full py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] font-semibold">Enregistrer la règle</button>
+        <input id="mpLbl" required placeholder="Libellé du compte" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <input id="mpNote" placeholder="Note d'audit" class="w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 py-1.5" />
+        <button type="submit" class="w-full py-2 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer la règle</button>
       </form>`);
   },
   submitMapping(e) {
@@ -1379,14 +1595,22 @@ window.appActions = {
 
 function renderCop() {
   const box = document.getElementById('copilotMsgs');
-  box.innerHTML = ui.copilotMsgs.map(m => `<div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}"><div class="max-w-[90%] rounded-xl px-3.5 py-2 border ${m.role === 'user' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--background)] border-[var(--border)]'}">${m.txt}</div></div>`).join('');
+  box.innerHTML = ui.copilotMsgs.map(m => `<div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}"><div class="max-w-[90%] rounded-xl px-3.5 py-2 border ${m.role === 'user' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card-subtle)] border-[var(--card-border)]'}">${m.txt}</div></div>`).join('');
   box.scrollTop = box.scrollHeight;
 }
 
 document.addEventListener('keydown', e => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); window.appActions.openCopilot(); }
-  else if (e.key === 'Escape') { window.appActions.closeRatioDetail(); window.appActions.closeAudit(); window.appActions.closeCopilot(); window.appActions.closeModal(); }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); window.appActions.openCmdK(); }
+  else if (e.key === 'Escape') {
+    window.appActions.closeCmdK();
+    window.appActions.closeRatioDetail();
+    window.appActions.closeAudit();
+    window.appActions.closeCopilot();
+    window.appActions.closeModal();
+    if (ui.pilotesOpen) window.appActions.togglePilotesPane(false);
+  }
 });
 
 initTheme();
+hydrateStaticIcons();
 applyWorkspace(api.getWorkspace(ui.stressId));

@@ -4,179 +4,201 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Menara Préfa Global — Cockpit Exécutif DAF (CGNC v2)</title>
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f3d5e'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='14' font-weight='700' fill='%23fff'%3EMP%3C/text%3E%3C/svg%3E" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f3d5e'/%3E%3Ctext x='16' y='21' text-anchor='middle' font-family='sans-serif' font-size='13' font-weight='700' fill='%23fff'%3EMP%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css" />
+  <link rel="stylesheet" href="/styles.css?v=2" />
 </head>
 <body class="antialiased">
-  <div id="app" class="min-h-screen flex flex-col overflow-x-clip">
-    <!-- ==================== HEADER EXÉCUTIF 2 NIVEAUX (ENTITÉ UNIQUE : MENARA PRÉFA GLOBAL) ==================== -->
-    <header class="sticky top-0 z-30 bg-[var(--card)] border-b border-[var(--border)]">
-      <div class="max-w-[1600px] mx-auto px-3 sm:px-4 h-14 flex items-center justify-between gap-2">
-        <!-- Gauche : Identité Menara Préfa Global + Santé 88/88 -->
-        <div class="flex items-center gap-2 min-w-0 shrink-0">
-          <div class="w-8 h-8 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] flex items-center justify-center font-bold text-xs tracking-tight shrink-0">MP</div>
-          <div class="min-w-0">
-            <div class="font-bold text-xs sm:text-sm leading-none tracking-tight whitespace-nowrap">Menara Préfa</div>
-            <div class="hidden sm:block text-xs text-[var(--muted-foreground)] mt-0.5 whitespace-nowrap">Global · ≈700 MDH</div>
+  <div id="app" class="min-h-screen flex bg-[var(--background)] text-[var(--foreground)] overflow-x-clip">
+
+    <!-- ==================== SIDEBAR DESKTOP RÉTRACTABLE (236px ↔ 68px) ==================== -->
+    <aside id="sidebar" class="sidebar-shell hidden lg:flex flex-col sticky top-0 h-screen shrink-0 z-30" aria-label="Navigation principale DAF">
+      <div class="h-14 px-3.5 flex items-center justify-between gap-2 border-b border-[var(--card-border)]">
+        <div class="flex items-center gap-2.5 min-w-0 sb-center">
+          <div class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs tracking-tight shrink-0" style="background:var(--primary);color:var(--primary-foreground);">MP</div>
+          <div class="min-w-0 sb-hide">
+            <div class="font-bold text-sm leading-none tracking-tight truncate">Menara Préfa</div>
+            <div class="text-xs mt-0.5 truncate" style="color:var(--subtle-foreground);">Global · ≈700 MDH</div>
           </div>
-          <button onclick="appActions.jumpControls()" title="Contrôles d'intégrité CGNC v2" class="hidden 2xl:inline-flex items-center gap-1.5 px-2 py-1 rounded-full border border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--success)] text-xs font-mono font-semibold text-[var(--foreground)] whitespace-nowrap">
-            <span id="healthDot" class="w-2 h-2 rounded-full inline-block" style="background: var(--success);"></span><span id="healthCount">88/88</span>
-          </button>
         </div>
-
-        <!-- Centre : 5 Piliers DAF -->
-        <nav id="desktopNav" class="hidden lg:flex items-center gap-0.5 p-1 rounded-xl bg-[var(--background)] border border-[var(--card-border)] min-w-0" aria-label="Navigation principale DAF"></nav>
-
-        <!-- Droite : Thème + Switch Pilotes + Copilot + Profil RBAC -->
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button id="btnTheme" onclick="appActions.toggleTheme()" title="Basculer Clair / Sombre" class="px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-xs font-semibold whitespace-nowrap" aria-label="Basculer thème Clair ou Sombre">☾</button>
-          <button id="btnPilotesToggle" onclick="appActions.togglePilotesPane()" role="switch" aria-checked="false" class="inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-full border text-xs font-semibold transition-all whitespace-nowrap">
-            <span id="pilotesSwitchTrack" class="w-7 h-4 rounded-full p-0.5 flex items-center transition-colors border border-[var(--border)] bg-[var(--background)] shrink-0">
-              <span id="pilotesSwitchThumb" class="w-3 h-3 rounded-full bg-[var(--muted-foreground)] transition-transform duration-150"></span>
-            </span>
-            <span>Pilotes</span>
-          </button>
-          <button onclick="appActions.openCopilot()" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold hover:opacity-90 whitespace-nowrap">
-            <span>✦</span><span class="hidden sm:inline">Copilot</span><span class="hidden 2xl:inline font-mono opacity-80">⌘K</span>
-          </button>
-          <button id="btnRolePill" onclick="appActions.openRoleModal()" title="Changer de profil / rôle RBAC" class="hidden md:inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--background)] hover:border-[var(--primary)] text-xs font-semibold whitespace-nowrap">
-            <span id="roleUserName" class="hidden 2xl:inline">M. Tazi</span>
-            <span id="roleUserBadge" class="px-1.5 py-0 rounded border tint-primary font-mono text-xs">DAF</span>
-          </button>
-        </div>
+        <button id="btnCollapseSb" onclick="appActions.toggleSidebar()" title="Réduire la barre latérale" class="w-7 h-7 rounded-md flex items-center justify-center hover:bg-[var(--card-subtle)] shrink-0 sb-hide" style="color:var(--muted-foreground);" aria-label="Réduire la barre latérale"></button>
       </div>
 
-      <!-- Barre des 5 Piliers Mobile/Tablette -->
-      <div class="lg:hidden border-t border-[var(--card-border)] bg-[var(--card)]">
-        <nav id="mobileNav" class="flex items-center gap-1 px-3 py-1.5 overflow-x-auto no-scrollbar whitespace-nowrap" aria-label="Navigation mobile DAF"></nav>
+      <div id="sbExpandRow" class="hidden px-2 pt-2.5 justify-center">
+        <button id="btnExpandSb" onclick="appActions.toggleSidebar()" title="Déployer la barre latérale" class="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-[var(--card-subtle)]" style="color:var(--muted-foreground);" aria-label="Déployer la barre latérale"></button>
       </div>
 
-      <!-- Niveau 2 : Ruban Temporel & Scénarios Persistants -->
-      <div class="border-t border-[var(--card-border)] bg-[var(--background)]">
-        <div class="max-w-[1600px] mx-auto px-3 sm:px-5 py-1.5">
-          <div class="flex sm:hidden items-center justify-between gap-2">
-            <button id="mobileRibbonBtn" onclick="appActions.toggleMobileRibbon()" class="flex-1 flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-semibold text-[var(--foreground)]">
-              <span id="mobileRibbonSummary" class="truncate tabular">2026P · Annuel · MDH · Central</span>
-              <span id="mobileRibbonChev" class="text-[var(--muted-foreground)] shrink-0">▾</span>
+      <nav id="sidebarNav" class="flex-1 px-2.5 py-3 space-y-1 overflow-y-auto" aria-label="Piliers DAF"></nav>
+
+      <div class="p-2.5 border-t border-[var(--card-border)] space-y-2">
+        <button onclick="appActions.jumpControls()" title="Contrôles d'intégrité CGNC v2" class="w-full sb-center flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-[var(--card-subtle)] transition-colors">
+          <span id="healthDot" class="w-2 h-2 rounded-full shrink-0" style="background:var(--success);"></span>
+          <span class="sb-hide truncate" style="color:var(--muted-foreground);"><strong id="healthCount" class="font-mono tabular" style="color:var(--foreground);">88/88</strong> contrôles OK</span>
+        </button>
+
+        <div class="flex items-center justify-between gap-2 px-2 py-2 rounded-xl bg-[var(--card-subtle)] border border-[var(--card-border)] sb-center">
+          <button id="btnRolePill" onclick="appActions.openRoleModal()" title="Changer de profil / rôle RBAC" class="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-85 transition-opacity sb-hide">
+            <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 tint-primary" id="roleUserInitials">MT</div>
+            <div class="min-w-0">
+              <div id="roleUserName" class="text-xs font-semibold leading-none truncate">M. Tazi</div>
+              <div class="mt-1 leading-none"><span id="roleUserBadge" class="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold tint-primary">DAF</span></div>
+            </div>
+          </button>
+          <button id="btnThemeSb" onclick="appActions.toggleTheme()" title="Basculer Clair / Sombre" class="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--card)] border border-transparent hover:border-[var(--card-border)] shrink-0" style="color:var(--muted-foreground);" aria-label="Basculer thème Clair ou Sombre"></button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- ==================== COLONNE PRINCIPALE ==================== -->
+    <div class="flex-1 min-w-0 flex flex-col">
+
+      <!-- TOPBAR 1 SEULE LIGNE (56px desktop / 52px mobile) -->
+      <header class="sticky top-0 z-20 topbar-glass">
+        <div class="h-[52px] lg:h-14 px-3 sm:px-5 flex items-center justify-between gap-2">
+          <!-- Identité Mobile -->
+          <div class="flex lg:hidden items-center gap-2 min-w-0 shrink-0">
+            <div class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0" style="background:var(--primary);color:var(--primary-foreground);">MP</div>
+            <span class="font-bold text-sm tracking-tight truncate">Menara Préfa</span>
+          </div>
+
+          <!-- Contrôles STRICTEMENT contextuels au pilier actif (desktop) -->
+          <div id="topbarContext" class="hidden lg:flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar"></div>
+
+          <!-- Droite : Thème Mob + Rôle Mob + ⌘K + Switch Pilotes + Pack Conseil (unique) -->
+          <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button id="btnThemeMob" onclick="appActions.toggleTheme()" class="lg:hidden tap-target rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" style="color:var(--muted-foreground);" aria-label="Basculer Clair ou Sombre"></button>
+            <button id="roleUserBadgeMob" onclick="appActions.openRoleModal()" class="lg:hidden tap-target px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-mono text-xs font-semibold" aria-label="Profil RBAC">DAF</button>
+
+            <button onclick="appActions.openCmdK()" class="tap-target inline-flex items-center gap-2 px-2.5 sm:px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs transition-colors" style="color:var(--muted-foreground);" aria-label="Ouvrir recherche et Copilot">
+              <span id="icoSearchTop" class="shrink-0"></span>
+              <span class="hidden xl:inline whitespace-nowrap">Rechercher / Copilot…</span>
+              <span class="hidden sm:inline font-mono text-xs px-1.5 py-0.5 rounded border border-[var(--card-border)]" style="color:var(--subtle-foreground);">⌘K</span>
             </button>
-            <button onclick="appActions.openRoleModal()" class="px-2.5 py-1.5 rounded-lg border border-[var(--border)] bg-[var(--card)] text-xs font-mono font-semibold" id="roleUserBadgeMob">DAF</button>
-          </div>
 
-          <div id="ribbonControls" class="hidden sm:flex flex-wrap items-center justify-between gap-x-3 gap-y-2 mt-2 sm:mt-0 text-xs">
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5" role="group" aria-label="Granularité temporelle">
-                <button id="btnGranA" onclick="appActions.setGranularity('annuel')" class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap">Annuel</button>
-                <button id="btnGranT" onclick="appActions.setGranularity('trimestriel')" class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap">Trimestriel</button>
-                <button id="btnGranM" onclick="appActions.setGranularity('mensuel')" class="px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap">Mensuel</button>
-              </div>
-              <div id="yearPills" class="inline-flex items-center gap-1 overflow-x-auto no-scrollbar" role="group" aria-label="Année de référence"></div>
-            </div>
+            <button id="btnPilotesToggle" onclick="appActions.togglePilotesPane()" role="switch" aria-checked="false" class="tap-target inline-flex items-center gap-2 px-2.5 sm:px-3 h-9 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap">
+              <span id="pilotesSwitchTrack" class="hidden sm:flex w-7 h-4 rounded-full p-0.5 items-center border transition-colors shrink-0">
+                <span id="pilotesSwitchThumb" class="w-3 h-3 rounded-full transition-transform duration-150"></span>
+              </span>
+              <span id="icoPilotesMob" class="sm:hidden shrink-0"></span>
+              <span>Pilotes</span>
+            </button>
 
-            <div class="flex flex-wrap items-center gap-2">
-              <div class="inline-flex rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5" role="group" aria-label="Unité monétaire">
-                <button id="btnUnitMAD"  onclick="appActions.setUnit('MAD')"  class="px-2 py-1 rounded-md text-xs font-mono font-semibold">MAD</button>
-                <button id="btnUnitKMAD" onclick="appActions.setUnit('kMAD')" class="px-2 py-1 rounded-md text-xs font-mono font-semibold">kMAD</button>
-                <button id="btnUnitMDH"  onclick="appActions.setUnit('MDH')"  class="px-2 py-1 rounded-md text-xs font-mono font-semibold">MDH</button>
-              </div>
-              <div id="scenarioBar" class="inline-flex items-center gap-1 rounded-lg border border-[var(--border)] bg-[var(--card)] p-0.5"></div>
-              <button onclick="appActions.openCloneModal()" title="Sauvegarder une version nommée du scénario" class="px-2 py-1 rounded-lg border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold whitespace-nowrap">💾 Version</button>
-              <div class="hidden xl:flex items-center gap-2.5 pl-2 border-l border-[var(--border)] text-xs text-[var(--muted-foreground)] whitespace-nowrap">
-                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-[var(--primary)] cell-input-bg inline-block"></span>Saisie</span>
-                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-[var(--border)] bg-[var(--card)] inline-block"></span>Formule</span>
-                <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-[var(--success)] cell-recu-bg inline-block"></span>Reçu</span>
-              </div>
-            </div>
+            <a id="topPackLink" href="/api/export/pack-conseil.html" target="_blank" class="hidden md:inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg text-xs font-semibold hover:opacity-92 transition-opacity whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);">
+              <span id="icoPackTop" class="shrink-0"></span>
+              <span>Pack Conseil</span>
+            </a>
           </div>
         </div>
-      </div>
-    </header>
+      </header>
 
-    <!-- ==================== CORPS : CANVAS PRINCIPAL + SPLIT-PANE PILOTES LIVE ==================== -->
-    <div class="flex-1 flex min-w-0 relative">
-      <main id="mainCanvas" class="flex-1 min-w-0 max-w-[1560px] mx-auto w-full px-3 sm:px-5 py-4 sm:py-5 space-y-5">
-        <div class="surface-elevated rounded-2xl p-8 text-center text-xs text-[var(--muted-foreground)]">Chargement du moteur CGNC v2 Menara Préfa Global…</div>
+      <!-- Barre contextuelle mobile compacte (États & Ratios uniquement) -->
+      <div id="mobileContextBar" class="lg:hidden px-3 py-2 border-b border-[var(--card-border)] bg-[var(--card)] hidden"></div>
+
+      <!-- Canvas principal -->
+      <main id="mainCanvas" class="flex-1 w-full max-w-[1480px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 md:pb-10 space-y-5 min-w-0">
+        <div class="surface-elevated rounded-2xl p-8 text-center text-xs" style="color:var(--muted-foreground);">Chargement du moteur CGNC v2 Menara Préfa Global…</div>
       </main>
-
-      <div id="pilotesBackdrop" class="fixed inset-0 z-40 hidden lg:hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.togglePilotesPane(false)"></div>
-
-      <aside id="pilotesPane" class="hidden fixed lg:sticky top-0 lg:top-[104px] right-0 bottom-0 lg:bottom-auto z-50 lg:z-20 w-[340px] max-w-[92vw] lg:w-[376px] xl:w-[404px] lg:h-[calc(100vh-104px)] shrink-0 bg-[var(--card)] border-l border-[var(--border)] flex flex-col drawer-enter lg:animate-none" aria-label="Atelier Pilotes et Hypothèses">
-        <div class="px-4 py-3 border-b border-[var(--border)] flex items-center justify-between gap-2 bg-[var(--background)]">
-          <div class="min-w-0">
-            <div class="text-xs font-bold uppercase tracking-wide text-[var(--primary)]">Atelier Pilotes Live</div>
-            <div class="text-xs text-[var(--muted-foreground)] truncate">Persisté SQLite · Recalcul serveur</div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            <button onclick="appActions.openFullPilotes()" class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold whitespace-nowrap">⤢ Pleine page</button>
-            <button onclick="appActions.togglePilotesPane(false)" class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:border-[var(--foreground)] text-xs font-semibold" aria-label="Fermer Pilotes">✕</button>
-          </div>
-        </div>
-        <div id="pilotesPaneTabs" class="px-3 py-2 border-b border-[var(--card-border)] flex gap-1 bg-[var(--card)]"></div>
-        <div id="pilotesPaneBody" class="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-xs"></div>
-        <div id="pilotesImpactSlot" class="px-4 py-2.5 border-t border-[var(--card-border)] bg-[var(--card)] text-xs"></div>
-        <div class="px-4 py-2.5 border-t border-[var(--border)] bg-[var(--background)] flex items-center justify-between gap-2 text-xs">
-          <span class="text-[var(--muted-foreground)] truncate">Scén. : <strong id="paneScenLbl" class="text-[var(--foreground)]">Central</strong></span>
-          <button onclick="appActions.resetScenario()" class="px-2.5 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold shrink-0">↺ Réinitialiser</button>
-        </div>
-      </aside>
     </div>
   </div>
 
-  <!-- Tiroir Traçabilité CGNC -->
+  <!-- ==================== BOTTOM TAB BAR MOBILE (< 768px) ==================== -->
+  <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--card-border)] bg-[var(--card)] flex items-stretch justify-around px-1" style="padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 16px rgba(0,0,0,0.08);" aria-label="Navigation mobile DAF"></nav>
+
+  <!-- ==================== TIROIR ATELIER PILOTES LIVE ==================== -->
+  <div id="pilotesBackdrop" class="fixed inset-0 z-40 hidden" style="background: rgba(0,0,0,0.44);" onclick="appActions.togglePilotesPane(false)"></div>
+  <aside id="pilotesPane" class="hidden fixed top-0 right-0 bottom-0 z-50 w-[370px] max-w-[94vw] bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" aria-label="Atelier Pilotes et Hypothèses">
+    <div class="px-4 py-3.5 border-b border-[var(--card-border)] flex items-center justify-between gap-2 bg-[var(--card-subtle)]">
+      <div class="min-w-0">
+        <div class="text-sm font-bold tracking-tight">Atelier Pilotes Live</div>
+        <div class="text-xs truncate" style="color:var(--muted-foreground);">Persisté SQLite · Recalcul serveur</div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <button onclick="appActions.openFullPilotes()" class="px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs font-semibold whitespace-nowrap">Pleine page</button>
+        <button id="btnClosePilotes" onclick="appActions.togglePilotesPane(false)" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] flex items-center justify-center" aria-label="Fermer Pilotes"></button>
+      </div>
+    </div>
+    <div id="pilotesPaneTabs" class="px-3 py-2 border-b border-[var(--card-border)] flex gap-1 bg-[var(--card)]"></div>
+    <div id="pilotesPaneBody" class="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-xs"></div>
+    <div id="pilotesImpactSlot" class="px-4 py-2.5 border-t border-[var(--card-border)] bg-[var(--card)] text-xs"></div>
+    <div class="px-4 py-2.5 border-t border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between gap-2 text-xs">
+      <span class="truncate" style="color:var(--muted-foreground);">Scén. : <strong id="paneScenLbl" style="color:var(--foreground);">Central</strong></span>
+      <button onclick="appActions.resetScenario()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold shrink-0">Réinitialiser</button>
+    </div>
+  </aside>
+
+  <!-- ==================== TIROIR TRAÇABILITÉ CGNC ==================== -->
   <div id="auditDrawer" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.closeAudit()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-[var(--card)] border-l border-[var(--border)] flex flex-col drawer-enter" onclick="event.stopPropagation()">
-      <div class="p-4 border-b border-[var(--border)] flex items-start justify-between gap-2 bg-[var(--background)]">
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+      <div class="p-4 border-b border-[var(--card-border)] flex items-start justify-between gap-2 bg-[var(--card-subtle)]">
         <div class="min-w-0">
-          <div class="text-xs font-mono font-bold text-[var(--primary)] uppercase">Traçabilité CGNC v2</div>
+          <div class="text-xs font-mono font-bold uppercase" style="color:var(--primary);">Traçabilité CGNC v2</div>
           <h2 id="auditTitle" class="text-sm font-bold mt-0.5 leading-snug">Inspection</h2>
         </div>
-        <button onclick="appActions.closeAudit()" class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-xs font-semibold">✕</button>
+        <button id="btnCloseAudit" onclick="appActions.closeAudit()" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center shrink-0" aria-label="Fermer"></button>
       </div>
       <div id="auditBody" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs"></div>
     </div>
   </div>
 
-  <!-- Tiroir Copilot DAF -->
+  <!-- ==================== TIROIR INTERPRÉTATION DAF D'UN RATIO ==================== -->
+  <div id="ratioDetailDrawer" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.46);" onclick="appActions.closeRatioDetail()">
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+      <div id="ratioDetailHeader" class="p-5 border-b border-[var(--card-border)] flex items-start justify-between gap-3 bg-[var(--card-subtle)]"></div>
+      <div id="ratioDetailBody" class="flex-1 overflow-y-auto p-5 space-y-3.5 text-xs"></div>
+      <div id="ratioDetailFooter" class="p-4 border-t border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs"></div>
+    </div>
+  </div>
+
+  <!-- ==================== COMMAND PALETTE ⌘K UNIFIÉE ==================== -->
+  <div id="cmdkBackdrop" class="fixed inset-0 z-50 hidden flex items-start justify-center pt-[10vh] px-4" style="background: rgba(0,0,0,0.48);" onclick="appActions.closeCmdK()">
+    <div class="w-full max-w-xl rounded-2xl bg-[var(--card)] border border-[var(--border)] overflow-hidden pop-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Recherche rapide et Copilot DAF">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] flex items-center gap-2.5">
+        <span id="icoCmdkSearch" style="color:var(--primary);"></span>
+        <input id="cmdkInput" type="text" placeholder="Aller à une vue, chercher un ratio ou interroger Copilot…" class="flex-1 min-w-0 bg-transparent border-0 outline-none text-sm" oninput="appActions.renderCmdK()" onkeydown="if(event.key==='Enter'){event.preventDefault();appActions.cmdkAskCopilot();}" />
+        <button onclick="appActions.closeCmdK()" class="text-xs font-mono px-1.5 py-0.5 rounded border border-[var(--card-border)]" style="color:var(--subtle-foreground);">Esc</button>
+      </div>
+      <div id="cmdkBody" class="max-h-[60vh] overflow-y-auto p-2 space-y-1"></div>
+    </div>
+  </div>
+
+  <!-- ==================== TIROIR COPILOT DAF COMPLET ==================== -->
   <div id="copilotBackdrop" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.closeCopilot()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-lg bg-[var(--card)] border-l border-[var(--border)] flex flex-col drawer-enter" onclick="event.stopPropagation()">
-      <div class="p-4 border-b border-[var(--border)] flex items-start justify-between gap-2 bg-[var(--background)]">
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-lg bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+      <div class="p-4 border-b border-[var(--card-border)] flex items-start justify-between gap-2 bg-[var(--card-subtle)]">
         <div>
-          <div class="text-xs font-bold text-[var(--primary)] uppercase">✦ Copilot Financier — Menara Préfa Global</div>
-          <div class="text-xs text-[var(--muted-foreground)] mt-0.5">Connecté à la base SQLite live (Ratios, 13S, TVA, IS, 69-21, Audit)</div>
+          <div class="text-xs font-bold uppercase flex items-center gap-1.5" style="color:var(--primary);">Copilot Financier — Menara Préfa Global</div>
+          <div class="text-xs mt-0.5" style="color:var(--muted-foreground);">Connecté à la base SQLite live (Ratios, 13S, TVA, IS, 69-21, Audit)</div>
         </div>
-        <button onclick="appActions.closeCopilot()" class="px-2 py-1 rounded-md border border-[var(--border)] bg-[var(--card)] text-xs font-semibold">✕</button>
+        <button id="btnCloseCopilot" onclick="appActions.closeCopilot()" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center shrink-0" aria-label="Fermer"></button>
       </div>
       <div class="px-4 py-2.5 border-b border-[var(--card-border)] flex flex-wrap gap-1.5" id="copilotChips"></div>
       <div id="copilotMsgs" class="flex-1 overflow-y-auto p-4 space-y-2.5 text-xs"></div>
-      <form onsubmit="appActions.sendCopilot(event)" class="p-3 border-t border-[var(--border)] flex gap-2 bg-[var(--background)]">
-        <input id="copilotInput" type="text" placeholder="Ex: impact ciment +2%, DSO +10j, stress combiné, audit…" class="flex-1 min-w-0 rounded-lg border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]" />
-        <button type="submit" class="px-3.5 py-2 rounded-lg bg-[var(--primary)] text-[var(--primary-foreground)] text-xs font-semibold">Envoyer</button>
+      <form onsubmit="appActions.sendCopilot(event)" class="p-3 border-t border-[var(--card-border)] flex gap-2 bg-[var(--card-subtle)]">
+        <input id="copilotInput" type="text" placeholder="Ex: impact ciment +2%, DSO +10j, stress combiné, audit…" class="flex-1 min-w-0 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]" />
+        <button type="submit" class="px-3.5 py-2 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Envoyer</button>
       </form>
     </div>
   </div>
 
-  <!-- Tiroir Interprétation DAF d'un Ratio -->
-  <div id="ratioDetailDrawer" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.48);" onclick="appActions.closeRatioDetail()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-[var(--card)] border-l border-[var(--border)] flex flex-col drawer-enter shadow-2xl" onclick="event.stopPropagation()">
-      <div id="ratioDetailHeader" class="p-4 border-b border-[var(--border)] flex items-start justify-between gap-3 bg-[var(--background)]"></div>
-      <div id="ratioDetailBody" class="flex-1 overflow-y-auto p-4 space-y-3.5 text-xs"></div>
-      <div id="ratioDetailFooter" class="p-3.5 border-t border-[var(--border)] bg-[var(--background)] flex flex-wrap items-center justify-between gap-2 text-xs"></div>
-    </div>
-  </div>
-
-  <!-- Modale générique (Rôles RBAC / Sauvegarder Scénario / Ajouter Flux / Ajouter Tâche) -->
+  <!-- ==================== MODALE GÉNÉRIQUE (RBAC / Version / Flux / Tâche / Mapping) ==================== -->
   <div id="modalBackdrop" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4" style="background: rgba(0,0,0,0.5);" onclick="appActions.closeModal()">
-    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden shadow-lg" onclick="event.stopPropagation()">
-      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] flex items-center justify-between">
+    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden pop-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between">
         <h2 id="modalTitle" class="text-sm font-bold">Action</h2>
-        <button onclick="appActions.closeModal()" class="px-2 py-0.5 rounded border border-[var(--border)] text-xs">✕</button>
+        <button id="btnCloseModal" onclick="appActions.closeModal()" class="w-7 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" aria-label="Fermer"></button>
       </div>
       <div id="modalBody" class="p-4 text-xs space-y-3"></div>
     </div>
   </div>
 
-  <div id="toastArea" class="fixed bottom-4 left-4 z-50 space-y-1.5 pointer-events-none"></div>
+  <!-- ==================== TOOLTIP FLOTTANT GRAPHIQUES ==================== -->
+  <div id="chartTooltip" style="opacity:0;display:none;"></div>
 
-  <script type="module" src="/app.js"></script>
+  <div id="toastArea" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
+
+  <script type="module" src="/app.js?v=2"></script>
 </body>
 </html>
