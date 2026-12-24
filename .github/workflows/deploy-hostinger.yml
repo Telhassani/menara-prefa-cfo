@@ -1,13 +1,63 @@
 name: Deploy to Hostinger VPS
 
 on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
-  deploy:
+  verify:
+    name: Qualité, Tests & Build Docker
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install Python dependencies
+        run: pip install --no-cache-dir -r requirements.txt
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install ESLint 10
+        run: npm install -g eslint@10
+
+      - name: Run automated verification gate
+        run: ./scripts/verify.sh
+
+      - name: Verify Docker image builds cleanly
+        run: docker build -t menara-prefa-cfo:ci .
+
+  deploy:
+    name: Deploy to Hostinger VPS (960023)
+    needs: verify
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check Hostinger secret configuration
+        id: check_secret
+        env:
+          KEY: ${{ secrets.HOSTINGER_API_KEY }}
+        run: |
+          if [ -n "$KEY" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "ℹ️ Secret HOSTINGER_API_KEY absent dans GitHub Actions : la CI est passée et le déploiement VPS est géré via ./scripts/release.sh. Ajoutez HOSTINGER_API_KEY dans Settings > Secrets > Actions pour activer aussi le déploiement automatique côté GitHub."
+          fi
+
       - name: Deploy on Hostinger VPS
+        if: steps.check_secret.outputs.configured == 'true'
         uses: hostinger/deploy-on-vps@v2
         with:
           api-key: ${{ secrets.HOSTINGER_API_KEY }}

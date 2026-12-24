@@ -287,59 +287,66 @@ class TestMenaraPrefaMVP(unittest.TestCase):
     def test_guided_import_wizard_and_test_kit(self) -> None:
         from backend.main import CommitImportReq, download_test_kit_file, import_commit, import_preview
 
-        # 1) Balance 2025R réaliste : équilibrée (0 DH) + 3 comptes ERP non mappés
-        pv25 = asyncio.run(import_preview(file=None, test_kit_id="balance_2025_realiste", fiscal_year="2025", user=self.daf))
-        parsed25 = pv25["parsed"]
-        self.assertTrue(parsed25["balanced"])
-        self.assertAlmostEqual(parsed25["balance_diff"], 0.0, places=2)
-        self.assertAlmostEqual(parsed25["cgnc_summary"]["ca_ht"], 651_200_000.0, places=1)
-        self.assertAlmostEqual(parsed25["cgnc_summary"]["achats_612"], 222_700_000.0, places=1)
-        unmapped_codes = {u["raw_account"] for u in parsed25["unmapped_accounts"]}
-        self.assertEqual(unmapped_codes, {"612900", "345600", "441800"})
+        generated_csv = UPLOADS_DIR / "Balance_Generale_MenaraPrefa_2025R.csv"
+        staging_dir = UPLOADS_DIR / "_staging"
+        try:
+            # 1) Balance 2025R réaliste : équilibrée (0 DH) + 3 comptes ERP non mappés
+            pv25 = asyncio.run(import_preview(file=None, test_kit_id="balance_2025_realiste", fiscal_year="2025", user=self.daf))
+            parsed25 = pv25["parsed"]
+            self.assertTrue(parsed25["balanced"])
+            self.assertAlmostEqual(parsed25["balance_diff"], 0.0, places=2)
+            self.assertAlmostEqual(parsed25["cgnc_summary"]["ca_ht"], 651_200_000.0, places=1)
+            self.assertAlmostEqual(parsed25["cgnc_summary"]["achats_612"], 222_700_000.0, places=1)
+            unmapped_codes = {u["raw_account"] for u in parsed25["unmapped_accounts"]}
+            self.assertEqual(unmapped_codes, {"612900", "345600", "441800"})
 
-        # Commit avec validation des 3 mappings -> snapshot auto + lignes en base
-        new_mappings = [
-            MappingCreateReq(internal_code=u["raw_account"], label=u["label"], official_cgnc=u["suggested_cgnc"], audit_note=u["reason"])
-            for u in parsed25["unmapped_accounts"]
-        ]
-        cm25 = import_commit(
-            CommitImportReq(
-                preview_id=pv25["preview_id"],
-                fiscal_year="2025",
-                apply_pilotes=True,
-                new_mappings=new_mappings,
-                allow_unbalanced=False,
-            ),
-            user=self.daf,
-        )
-        self.assertGreater(cm25["tb_count"], 40)
-        self.assertEqual(cm25["import_report"]["new_mappings_saved"], 3)
-        self.assertIsNotNone(cm25.get("auto_snapshot"))
-        self.assertTrue(any(m["internal_code"] == "612900" and m["official_cgnc"] == "61219" for m in cm25["mappings"]))
-
-        # 2) Balance 2024R réaliste : équilibrée, CA 604.6 MDH
-        pv24 = asyncio.run(import_preview(file=None, test_kit_id="balance_2024_realiste", fiscal_year="2024", user=self.daf))
-        self.assertTrue(pv24["parsed"]["balanced"])
-        self.assertAlmostEqual(pv24["parsed"]["cgnc_summary"]["ca_ht"], 604_600_000.0, places=1)
-
-        # 3) Balance anomalie déséquilibrée -> bloquée HTTP 422
-        pv_bad = asyncio.run(import_preview(file=None, test_kit_id="balance_anomalie_test", fiscal_year="2026", user=self.daf))
-        self.assertFalse(pv_bad["parsed"]["balanced"])
-        self.assertAlmostEqual(pv_bad["parsed"]["balance_diff"], 1_250_000.0, places=1)
-        with self.assertRaises(HTTPException) as ctx_422:
-            import_commit(
-                CommitImportReq(preview_id=pv_bad["preview_id"], fiscal_year="2026", allow_unbalanced=False),
+            # Commit avec validation des 3 mappings -> snapshot auto + lignes en base
+            new_mappings = [
+                MappingCreateReq(internal_code=u["raw_account"], label=u["label"], official_cgnc=u["suggested_cgnc"], audit_note=u["reason"])
+                for u in parsed25["unmapped_accounts"]
+            ]
+            cm25 = import_commit(
+                CommitImportReq(
+                    preview_id=pv25["preview_id"],
+                    fiscal_year="2025",
+                    apply_pilotes=True,
+                    new_mappings=new_mappings,
+                    allow_unbalanced=False,
+                ),
                 user=self.daf,
             )
-        self.assertEqual(ctx_422.exception.status_code, 422)
+            self.assertGreater(cm25["tb_count"], 40)
+            self.assertEqual(cm25["import_report"]["new_mappings_saved"], 3)
+            self.assertIsNotNone(cm25.get("auto_snapshot"))
+            self.assertTrue(any(m["internal_code"] == "612900" and m["official_cgnc"] == "61219" for m in cm25["mappings"]))
 
-        # 4) Liasse fiscale 2025 PDF valide
-        pv_pdf = asyncio.run(import_preview(file=None, test_kit_id="liasse_fiscale_2025_pdf", fiscal_year="2025", user=self.daf))
-        self.assertIn("Liasse", pv_pdf["parsed"]["keywords"])
+            # 2) Balance 2024R réaliste : équilibrée, CA 604.6 MDH
+            pv24 = asyncio.run(import_preview(file=None, test_kit_id="balance_2024_realiste", fiscal_year="2024", user=self.daf))
+            self.assertTrue(pv24["parsed"]["balanced"])
+            self.assertAlmostEqual(pv24["parsed"]["cgnc_summary"]["ca_ht"], 604_600_000.0, places=1)
 
-        # Téléchargement direct Kit Test
-        dl = download_test_kit_file("balance_2025_realiste", user=self.daf)
-        self.assertIn("Balance_Generale_MenaraPrefa_2025R.csv", dl.headers.get("content-disposition", ""))
+            # 3) Balance anomalie déséquilibrée -> bloquée HTTP 422
+            pv_bad = asyncio.run(import_preview(file=None, test_kit_id="balance_anomalie_test", fiscal_year="2026", user=self.daf))
+            self.assertFalse(pv_bad["parsed"]["balanced"])
+            self.assertAlmostEqual(pv_bad["parsed"]["balance_diff"], 1_250_000.0, places=1)
+            with self.assertRaises(HTTPException) as ctx_422:
+                import_commit(
+                    CommitImportReq(preview_id=pv_bad["preview_id"], fiscal_year="2026", allow_unbalanced=False),
+                    user=self.daf,
+                )
+            self.assertEqual(ctx_422.exception.status_code, 422)
+
+            # 4) Liasse fiscale 2025 PDF valide
+            pv_pdf = asyncio.run(import_preview(file=None, test_kit_id="liasse_fiscale_2025_pdf", fiscal_year="2025", user=self.daf))
+            self.assertIn("Liasse", pv_pdf["parsed"]["keywords"])
+
+            # Téléchargement direct Kit Test
+            dl = download_test_kit_file("balance_2025_realiste", user=self.daf)
+            self.assertIn("Balance_Generale_MenaraPrefa_2025R.csv", dl.headers.get("content-disposition", ""))
+        finally:
+            generated_csv.unlink(missing_ok=True)
+            if staging_dir.exists():
+                shutil.rmtree(staging_dir, ignore_errors=True)
 
     def test_sqlite_backup_and_restore(self) -> None:
         from backend.main import (
