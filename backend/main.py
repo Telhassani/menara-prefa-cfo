@@ -12,23 +12,37 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
-from backend.copilot import answer_copilot
+from backend.copilot import (
+    _sanitize_pilot_overrides,
+    answer_copilot,
+    run_copilot_turn,
+    test_gemini_connection,
+)
 from backend.db import (
     UPLOADS_DIR,
+    append_copilot_message,
+    create_copilot_thread,
     create_db_snapshot,
     create_session,
+    delete_copilot_thread,
     delete_session,
     export_db_snapshot_bytes,
     get_conn,
+    get_copilot_messages,
+    get_copilot_settings,
     get_max_snapshots,
     get_user_by_token,
     hash_password,
     init_db,
+    list_copilot_threads,
     list_db_snapshots,
     log_audit,
     now_iso,
+    record_copilot_usage,
     reset_to_demo_state,
+    resolve_gemini_api_key,
     restore_db_snapshot,
+    save_copilot_settings,
     update_user_password,
     verify_password,
 )
@@ -207,6 +221,32 @@ class CommitImportReq(BaseModel):
 
 class CopilotReq(BaseModel):
     question: str
+    thread_id: int | None = None
+    context_tag: str = "general"
+    context_note: str = ""
+
+
+class CopilotSettingsReq(BaseModel):
+    model: str = "gemini-2.5-flash"
+    daily_limit: int = 50
+    api_key: str | None = None
+    clear_key: bool = False
+
+
+class CopilotTestReq(BaseModel):
+    api_key: str | None = None
+    model: str | None = None
+
+
+class CopilotThreadReq(BaseModel):
+    title: str = "Nouvelle analyse DAF"
+    context_tag: str = "general"
+
+
+class CopilotApplyActionReq(BaseModel):
+    action_type: str
+    title: str = ""
+    payload: dict[str, Any] = {}
 
 
 class CloseLockReq(BaseModel):
@@ -322,6 +362,15 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
     impact = compute_impact_vs_central(model, plan13_ref, daily)
     morning_alerts = compute_morning_alerts(model, plan13_ref, plan13_comb, active_sc["h13s"], week_schedule, monthly_closes)
 
+    cs_meta = get_copilot_settings(conn) if user.get("role") == "DAF" else None
+    copilot_meta = {
+        "enabled": user.get("role") == "DAF",
+        "has_api_key": bool(cs_meta["has_api_key"]) if cs_meta else False,
+        "model": cs_meta["model"] if cs_meta else None,
+        "daily_limit": cs_meta["daily_limit"] if cs_meta else 0,
+        "requests_today": cs_meta["usage_today"]["requests"] if cs_meta else 0,
+    }
+
     return {
         "entity": {"name": "Menara Préfa Global", "city": "Marrakech", "group": "Menara Holding", "ca_scale": "≈700 MDH"},
         "user": user,
@@ -342,6 +391,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "snapshots": snapshots,
         "max_snapshots": get_max_snapshots(),
         "test_kit": TEST_KIT_SPECS,
+        "copilot_meta": copilot_meta,
         "model": model,
         "scenario_ratios": scenario_ratios,
         "plan13_ref": plan13_ref,
@@ -1190,21 +1240,306 @@ def reset_demo_endpoint(
     return ws
 
 
+# ---------------------------------------------------------------------------
+# Copilot IA DAF (Gemini 2.5 + Tool Calling Python + Actions Confirmables)
+# ---------------------------------------------------------------------------
+@app.get("/api/copilot/settings")
+def get_copilot_settings_endpoint(user: dict[str, Any] = Depends(require_daf)) -> dict[str, Any]:
+    with get_conn() as conn:
+        return {
+            "settings": get_copilot_settings(conn),
+            "threads": list_copilot_threads(conn, user["id"]),
+        }
+
+
+@app.put("/api/copilot/settings")
+def update_copilot_settings_endpoint(
+    req: CopilotSettingsReq,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        try:
+            settings = save_copilot_settings(
+                conn,
+                model=req.model,
+                daily_limit=req.daily_limit,
+                updated_by=user["full_name"],
+                api_key=req.api_key,
+                clear_key=req.clear_key,
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        log_audit(
+            conn,
+            user,
+            "UPDATE_COPILOT_SETTINGS",
+            "COPILOT",
+            {
+                "model": settings["model"],
+                "daily_limit": settings["daily_limit"],
+                "key_action": "cleared" if req.clear_key else ("updated" if (req.api_key and req.api_key.strip()) else "unchanged"),
+            },
+        )
+        return {"settings": settings}
+
+
+@app.post("/api/copilot/settings/test")
+def test_copilot_settings_endpoint(
+    req: CopilotTestReq,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        cur = get_copilot_settings(conn)
+        saved_key, _ = resolve_gemini_api_key(conn)
+    key = (req.api_key or "").strip() or saved_key
+    model = (req.model or "").strip() or cur["model"]
+    if not key:
+        raise HTTPException(status_code=400, detail="Aucune clé API Gemini saisie ou enregistrée.")
+    try:
+        return test_gemini_connection(key, model=model)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.get("/api/copilot/threads")
+def list_copilot_threads_endpoint(user: dict[str, Any] = Depends(require_daf)) -> dict[str, Any]:
+    with get_conn() as conn:
+        return {"threads": list_copilot_threads(conn, user["id"])}
+
+
+@app.post("/api/copilot/threads")
+def create_copilot_thread_endpoint(
+    req: CopilotThreadReq,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        thread = create_copilot_thread(conn, user["id"], req.title, req.context_tag)
+        threads = list_copilot_threads(conn, user["id"])
+        return {"thread": thread, "threads": threads}
+
+
+@app.get("/api/copilot/threads/{thread_id}/messages")
+def get_copilot_thread_messages_endpoint(
+    thread_id: int,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        try:
+            messages = get_copilot_messages(conn, thread_id, user["id"])
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"messages": messages}
+
+
+@app.delete("/api/copilot/threads/{thread_id}")
+def delete_copilot_thread_endpoint(
+    thread_id: int,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        deleted = delete_copilot_thread(conn, thread_id, user["id"])
+        if not deleted:
+            raise HTTPException(status_code=404, detail="Fil introuvable.")
+        return {"deleted": True, "threads": list_copilot_threads(conn, user["id"])}
+
+
 @app.post("/api/copilot")
-def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -> dict[str, Any]:
+    question = (req.question or "").strip()
+    if not question:
+        raise HTTPException(status_code=400, detail="La question ne peut pas être vide.")
+
     with get_conn() as conn:
         ws = _build_workspace_payload(conn, user)
-        reply = answer_copilot(
-            req.question,
-            ws["model"],
-            ws["daily"],
-            ws["active_scenario"]["h13s"],
-            ws["week_schedule"],
-            ws["active_scenario"]["budget_2026"],
-            ws["active_scenario"]["name"],
-            ws["audit_logs"],
+        _, frozen_map = _load_monthly_closes(conn, 2026)
+        settings = get_copilot_settings(conn)
+        api_key, _ = resolve_gemini_api_key(conn)
+
+        thread_id = req.thread_id
+        history: list[dict[str, Any]] = []
+        if thread_id is not None:
+            try:
+                history = get_copilot_messages(conn, thread_id, user["id"])
+            except ValueError:
+                thread_id = None
+        if thread_id is None:
+            title = question[:54] + ("…" if len(question) > 54 else "")
+            th = create_copilot_thread(conn, user["id"], title, req.context_tag)
+            thread_id = th["id"]
+
+        append_copilot_message(conn, thread_id, "user", question, {"context_tag": req.context_tag})
+
+    result = run_copilot_turn(
+        question=question,
+        ws_payload=ws,
+        frozen_map=frozen_map,
+        history=history,
+        api_key=api_key,
+        model=settings["model"],
+        daily_limit=settings["daily_limit"],
+        requests_today=settings["usage_today"]["requests"],
+        context_tag=req.context_tag,
+        context_note=req.context_note,
+    )
+
+    with get_conn() as conn:
+        if result["mode"] == "gemini":
+            record_copilot_usage(
+                conn,
+                result["usage"].get("input_tokens", 0),
+                result["usage"].get("output_tokens", 0),
+            )
+        meta = {
+            "mode": result["mode"],
+            "model": result["model"],
+            "proposed_actions": result["proposed_actions"],
+            "simulations": result["simulations"],
+            "tools_used": result["tools_used"],
+            "applied_indices": [],
+        }
+        ai_msg = append_copilot_message(conn, thread_id, "assistant", result["reply"], meta)
+        log_audit(
+            conn,
+            user,
+            "COPILOT_QUERY",
+            "COPILOT",
+            {
+                "thread_id": thread_id,
+                "mode": result["mode"],
+                "model": result["model"],
+                "context_tag": req.context_tag,
+                "tools_used": result["tools_used"],
+            },
         )
-        return {"reply": reply}
+        threads = list_copilot_threads(conn, user["id"])
+        updated_settings = get_copilot_settings(conn)
+
+    return {
+        "reply": result["reply"],
+        "message": ai_msg,
+        "thread_id": thread_id,
+        "threads": threads,
+        "mode": result["mode"],
+        "model": result["model"],
+        "proposed_actions": result["proposed_actions"],
+        "simulations": result["simulations"],
+        "usage": result["usage"],
+        "settings": updated_settings,
+    }
+
+
+@app.post("/api/copilot/actions/apply")
+def apply_copilot_action(
+    req: CopilotApplyActionReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    """Exécute une action confirmée explicitement par le DAF depuis une carte Copilot."""
+    atype = (req.action_type or "").strip()
+    payload = req.payload or {}
+    summary = ""
+
+    with get_conn() as conn:
+        if atype == "update_pilotes":
+            raw_p = payload.get("pilotes") if isinstance(payload.get("pilotes"), dict) else payload
+            clean_p = _sanitize_pilot_overrides(raw_p)
+            if not clean_p:
+                raise HTTPException(status_code=400, detail="Aucun pilote valide à mettre à jour.")
+            sc = _deserialize_scenario(_get_active_scenario_row(conn))
+            sc["pilotes"].update(clean_p)
+            conn.execute(
+                "UPDATE scenarios SET pilotes_json=?, updated_at=?, updated_by=? WHERE id=?",
+                (json.dumps(sc["pilotes"]), now_iso(), user["full_name"], sc["id"]),
+            )
+            summary = f"Pilotes mis à jour : {', '.join(f'{k}={v}' for k, v in clean_p.items())}"
+        elif atype == "clone_scenario":
+            name = str(payload.get("name", "")).strip()
+            if len(name) < 2:
+                raise HTTPException(status_code=400, detail="Nom de scénario trop court.")
+            base_slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "custom"
+            slug = base_slug
+            n = 2
+            while conn.execute("SELECT 1 FROM scenarios WHERE slug = ?", (slug,)).fetchone():
+                slug = f"{base_slug}-{n}"
+                n += 1
+            cur = _get_active_scenario_row(conn)
+            pil = json.loads(cur["pilotes_json"])
+            ov = _sanitize_pilot_overrides(payload.get("pilotes"))
+            if ov:
+                pil.update(ov)
+            conn.execute("UPDATE scenarios SET is_active = 0")
+            conn.execute(
+                """INSERT INTO scenarios(
+                    slug, name, is_active, is_preset, pilotes_json, h13s_json,
+                    ar_profile_json, ap_profile_json, budget_2026_json, reconcil_json,
+                    updated_at, updated_by
+                ) VALUES (?,?,1,0,?,?,?,?,?,?,?,?)""",
+                (
+                    slug, name, json.dumps(pil), cur["h13s_json"], cur["ar_profile_json"],
+                    cur["ap_profile_json"], cur["budget_2026_json"], cur["reconcil_json"],
+                    now_iso(), user["full_name"],
+                ),
+            )
+            summary = f"Scénario créé & activé : {name}"
+        elif atype == "activate_scenario":
+            slug = str(payload.get("slug", "")).strip().lower()
+            row = conn.execute("SELECT id, name FROM scenarios WHERE slug = ?", (slug,)).fetchone()
+            if not row:
+                raise HTTPException(status_code=404, detail=f"Scénario introuvable : {slug}")
+            conn.execute("UPDATE scenarios SET is_active = 0")
+            conn.execute("UPDATE scenarios SET is_active = 1 WHERE id = ?", (row["id"],))
+            summary = f"Scénario activé : {row['name']}"
+        elif atype == "add_task":
+            cadence = str(payload.get("cadence", "mensuel")).strip().lower()
+            if cadence not in ("journalier", "mensuel", "trimestriel", "annuel"):
+                cadence = "mensuel"
+            tache = str(payload.get("tache", "")).strip()
+            if not tache:
+                raise HTTPException(status_code=400, detail="Description de la tâche requise.")
+            conn.execute(
+                "INSERT INTO org_tasks(cadence, echeance, pole, tache, responsable, statut, updated_at) VALUES (?,?,?,?,?,'À faire',?)",
+                (
+                    cadence,
+                    str(payload.get("echeance", "J+5")).strip() or "J+5",
+                    str(payload.get("pole", "DAF")).strip() or "DAF",
+                    tache,
+                    str(payload.get("responsable", user["full_name"])).strip() or user["full_name"],
+                    now_iso(),
+                ),
+            )
+            summary = f"Tâche ajoutée ({cadence}) : {tache}"
+        elif atype == "add_schedule_flow":
+            montant = float(payload.get("montant", 0))
+            if montant <= 0:
+                raise HTTPException(status_code=400, detail="Montant invalide.")
+            banque = str(payload.get("banque", "AWB")).strip().upper()
+            if banque not in ("AWB", "BCP"):
+                banque = "AWB"
+            tiers = str(payload.get("tiers", "[Tiers]")).strip() or "[Tiers]"
+            conn.execute(
+                """INSERT INTO week_schedule(due_date, tiers, ice, anciennete, nature, banque, montant, is_in, is_loi69, is_paid)
+                   VALUES (?,?,?,?,?,?,?,?,?,0)""",
+                (
+                    str(payload.get("due_date", "Ven 25/12")).strip() or "Ven 25/12",
+                    tiers,
+                    "—",
+                    "J+0",
+                    str(payload.get("nature", "Flux trésorerie")).strip() or "Flux trésorerie",
+                    banque,
+                    montant,
+                    int(bool(payload.get("is_in", False))),
+                    int(bool(payload.get("is_loi69", False))),
+                ),
+            )
+            summary = f"Flux S1 ajouté : {tiers} ({montant:,.0f} MAD)".replace(",", " ")
+        else:
+            raise HTTPException(status_code=400, detail=f"Type d'action non supporté : {atype}")
+
+        log_audit(conn, user, "COPILOT_APPLY_ACTION", "COPILOT", {"action_type": atype, "title": req.title, "summary": summary})
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+
+    ws["action_summary"] = summary
+    return ws
 
 
 # ---------------------------------------------------------------------------

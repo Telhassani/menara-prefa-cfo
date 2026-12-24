@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/styles.css?v=6" />
 </head>
 <body class="antialiased">
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -216,19 +216,15 @@
 
   <!-- ==================== TIROIR COPILOT DAF COMPLET ==================== -->
   <div id="copilotBackdrop" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.closeCopilot()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-lg bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
-      <div class="p-4 border-b border-[var(--card-border)] flex items-start justify-between gap-2 bg-[var(--card-subtle)]">
-        <div>
-          <div class="text-xs font-bold uppercase flex items-center gap-1.5" style="color:var(--primary);">Copilot Financier — Menara Préfa Global</div>
-          <div class="text-xs mt-0.5" style="color:var(--muted-foreground);">Connecté à la base SQLite live (Ratios, 13S, TVA, IS, 69-21, Audit)</div>
-        </div>
-        <button id="btnCloseCopilot" onclick="appActions.closeCopilot()" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center shrink-0" aria-label="Fermer"></button>
-      </div>
-      <div class="px-4 py-2.5 border-b border-[var(--card-border)] flex flex-wrap gap-1.5" id="copilotChips"></div>
-      <div id="copilotMsgs" class="flex-1 overflow-y-auto p-4 space-y-2.5 text-xs"></div>
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+      <div id="copilotHeaderSlot"></div>
+      <div id="copilotSettingsSlot"></div>
+      <div id="copilotThreadsSlot"></div>
+      <div class="px-3.5 py-2 border-b border-[var(--card-border)] flex flex-wrap gap-1.5" id="copilotChips"></div>
+      <div id="copilotMsgs" class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-2.5 text-xs"></div>
       <form onsubmit="appActions.sendCopilot(event)" class="p-3 border-t border-[var(--card-border)] flex gap-2 bg-[var(--card-subtle)]">
-        <input id="copilotInput" type="text" placeholder="Ex: impact ciment +2%, DSO +10j, stress combiné, audit…" class="flex-1 min-w-0 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]" />
-        <button type="submit" class="px-3.5 py-2 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Envoyer</button>
+        <input id="copilotInput" type="text" placeholder="Ex: impact ciment +2%, DSO -10j, note Conseil, ajouter tâche…" class="flex-1 min-w-0 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]" />
+        <button id="copilotSendBtn" type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold shrink-0" style="background:var(--primary);color:var(--primary-foreground);">Envoyer</button>
       </form>
     </div>
   </div>
@@ -249,6 +245,6 @@
 
   <div id="toastArea" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
 
-  <script type="module" src="/app.js?v=5"></script>
+  <script type="module" src="/app.js?v=6"></script>
 </body>
 </html>

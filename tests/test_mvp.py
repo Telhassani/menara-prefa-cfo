@@ -451,6 +451,174 @@ class TestMenaraPrefaMVP(unittest.TestCase):
             os.environ["MENARA_DB_PATH"] = str(self._db_path)
             legacy_dir.cleanup()
 
+    def test_copilot_rbac_daf_only_and_encrypted_settings(self) -> None:
+        from backend.db import decrypt_secret, resolve_gemini_api_key
+        from backend.main import (
+            CopilotSettingsReq,
+            get_copilot_settings_endpoint,
+            require_daf,
+            reset_demo_endpoint,
+            update_copilot_settings_endpoint,
+        )
+
+        # Non-DAF bloqué avec HTTP 403 par la dépendance FastAPI require_daf
+        with get_conn() as conn:
+            compta = dict(conn.execute("SELECT id, email, full_name, role, must_change_password FROM users WHERE role='COMPTABLE'").fetchone())
+        with self.assertRaises(HTTPException) as ctx_compta:
+            require_daf(compta)
+        self.assertEqual(ctx_compta.exception.status_code, 403)
+        with self.assertRaises(HTTPException) as ctx_cac:
+            require_daf(self.cac)
+        self.assertEqual(ctx_cac.exception.status_code, 403)
+
+        # DAF sauvegarde une clé API Gemini -> chiffrée en SQLite (jamais en clair)
+        plain_key = "AIzaSyTestSecretKey_1234567890"
+        saved = update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=40, api_key=plain_key),
+            user=self.daf,
+        )["settings"]
+        self.assertTrue(saved["has_api_key"])
+        self.assertEqual(saved["key_source"], "ui")
+        self.assertEqual(saved["daily_limit"], 40)
+        self.assertNotIn(plain_key, saved["key_masked"])
+
+        with get_conn() as conn:
+            raw_enc = conn.execute("SELECT api_key_enc FROM copilot_settings WHERE id = 1").fetchone()["api_key_enc"]
+            self.assertTrue(raw_enc.startswith("v1:"))
+            self.assertNotIn(plain_key, raw_enc)
+            self.assertEqual(decrypt_secret(raw_enc), plain_key)
+            key_resolved, src = resolve_gemini_api_key(conn)
+            self.assertEqual(key_resolved, plain_key)
+            self.assertEqual(src, "ui")
+
+        # Reset démo préserve la clé API Gemini chiffrée du DAF
+        reset_demo_endpoint(self._make_req(), x_auth_token=None, user=self.daf)
+        after_reset = get_copilot_settings_endpoint(user=self.daf)["settings"]
+        self.assertTrue(after_reset["has_api_key"])
+        self.assertEqual(after_reset["daily_limit"], 40)
+
+        # Suppression de la clé
+        cleared = update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=40, clear_key=True),
+            user=self.daf,
+        )["settings"]
+        self.assertFalse(cleared["has_api_key"])
+
+    def test_copilot_zero_leak_anonymized_context(self) -> None:
+        import json as _json
+        from backend.copilot import build_anonymized_context
+
+        ws = get_workspace(stress_id="ref", user=self.daf)
+        ctx = build_anonymized_context(ws, active_context="treso")
+        ctx_str = _json.dumps(ctx, ensure_ascii=False).lower()
+
+        # Agrégats attendus présents
+        self.assertIn("annual_2024_2028", ctx)
+        self.assertIn("fiscal_2026", ctx)
+        self.assertEqual(ctx["fiscal_2026"]["open_loi69_count"], 4)
+        # Zéro fuite : aucun nom de tiers, ICE, banque individuelle ni e-mail
+        for forbidden in ("ciments du sud", "transhaouz", "sgtm", "acier maghreb", "001548291000042", "elhassani.tariq", "attijariwafa", "bcp", "awb"):
+            self.assertNotIn(forbidden, ctx_str, f"Fuite détectée dans le contexte anonymisé : {forbidden}")
+
+    def test_copilot_mocked_gemini_tool_calling_and_action_apply(self) -> None:
+        from unittest.mock import patch
+        from backend.db import create_copilot_thread
+        from backend.main import (
+            CopilotApplyActionReq,
+            CopilotSettingsReq,
+            apply_copilot_action,
+            list_copilot_threads_endpoint,
+            update_copilot_settings_endpoint,
+        )
+
+        update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=50, api_key="AIzaSyMockKey_0000000001"),
+            user=self.daf,
+        )
+
+        # Simuler 2 tours Gemini : tour 1 appelle simulate_what_if + propose_action, tour 2 renvoie la synthèse Markdown
+        responses = [
+            {
+                "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 40},
+                "candidates": [{
+                    "content": {
+                        "parts": [
+                            {"functionCall": {"name": "simulate_what_if", "args": {"pilotes_overrides": {"dso": 82}, "stress_id": "ref"}}},
+                            {
+                                "functionCall": {
+                                    "name": "propose_action",
+                                    "args": {
+                                        "action_type": "update_pilotes",
+                                        "title": "Tester DSO 82 jours",
+                                        "rationale": "Mesure de prudence sur le cycle BFR.",
+                                        "payload": {"pilotes": {"dso": 82}},
+                                    },
+                                }
+                            },
+                        ]
+                    }
+                }],
+            },
+            {
+                "usageMetadata": {"promptTokenCount": 210, "candidatesTokenCount": 65},
+                "candidates": [{
+                    "content": {
+                        "parts": [{"text": "Simulation exacte terminée : cliquez sur **Appliquer** ci-dessous pour passer le DSO à **82 j**."}]
+                    }
+                }],
+            },
+        ]
+
+        with patch("backend.copilot._call_gemini_rest", side_effect=responses) as mock_call:
+            res = copilot_chat(CopilotReq(question="Simule un DSO à 82 jours et propose la modification", context_tag="treso"), user=self.daf)
+            self.assertEqual(mock_call.call_count, 2)
+            self.assertEqual(res["mode"], "gemini")
+            self.assertEqual(len(res["simulations"]), 1)
+            self.assertEqual(len(res["proposed_actions"]), 1)
+            self.assertIsNotNone(res["proposed_actions"][0]["impact_preview"])
+            self.assertEqual(res["usage"]["input_tokens"], 330)
+            self.assertEqual(res["settings"]["usage_today"]["requests"], 1)
+
+        # Appliquer l'action confirmée par le DAF -> DSO persisté à 82 + tracé dans audit_logs
+        ws_after = apply_copilot_action(
+            CopilotApplyActionReq(
+                action_type="update_pilotes",
+                title="Tester DSO 82 jours",
+                payload={"pilotes": {"dso": 82}},
+            ),
+            stress_id="ref",
+            user=self.daf,
+        )
+        self.assertEqual(ws_after["active_scenario"]["pilotes"]["dso"], 82.0)
+        self.assertTrue(any(a["action"] == "COPILOT_APPLY_ACTION" for a in ws_after["audit_logs"]))
+
+        # Vérification purge bornée <= 5 fils
+        with get_conn() as conn:
+            for i in range(6):
+                create_copilot_thread(conn, self.daf["id"], f"Fil test {i}")
+        threads = list_copilot_threads_endpoint(user=self.daf)["threads"]
+        self.assertEqual(len(threads), 5)
+
+    def test_copilot_offline_fallback_and_daily_quota(self) -> None:
+        from backend.db import record_copilot_usage
+        from backend.main import CopilotSettingsReq, update_copilot_settings_endpoint
+
+        # 1) Sans clé -> mode offline propre
+        res_off = copilot_chat(CopilotReq(question="Impact ciment +2%"), user=self.daf)
+        self.assertEqual(res_off["mode"], "offline")
+        self.assertIn("61211", res_off["reply"])
+
+        # 2) Avec clé mais plafond journalier atteint (1/1) -> bascule offline sans appeler Gemini
+        update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=1, api_key="AIzaSyQuotaTest_999999"),
+            user=self.daf,
+        )
+        with get_conn() as conn:
+            record_copilot_usage(conn, 50, 20)
+        res_quota = copilot_chat(CopilotReq(question="Seuil IS 100 MDH"), user=self.daf)
+        self.assertEqual(res_quota["mode"], "offline")
+        self.assertIn("plafond journalier atteint", res_quota["reply"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -131,7 +131,46 @@ export const api = {
   resetDemo() {
     return this.request('/api/backups/reset-demo', { method: 'POST' });
   },
-  askCopilot(question) {
-    return this.request('/api/copilot', { method: 'POST', body: { question } });
+  getCopilotSettings() {
+    return this.request('/api/copilot/settings');
+  },
+  saveCopilotSettings(payload) {
+    return this.request('/api/copilot/settings', { method: 'PUT', body: payload });
+  },
+  testCopilotConnection(payload = {}) {
+    return this.request('/api/copilot/settings/test', { method: 'POST', body: payload });
+  },
+  getCopilotThreads() {
+    return this.request('/api/copilot/threads');
+  },
+  createCopilotThread(title, contextTag = 'general') {
+    return this.request('/api/copilot/threads', { method: 'POST', body: { title, context_tag: contextTag } });
+  },
+  getCopilotMessages(threadId) {
+    return this.request(`/api/copilot/threads/${threadId}/messages`);
+  },
+  deleteCopilotThread(threadId) {
+    return this.request(`/api/copilot/threads/${threadId}`, { method: 'DELETE' });
+  },
+  askCopilot(question, opts = {}) {
+    return this.request('/api/copilot', {
+      method: 'POST',
+      body: {
+        question,
+        thread_id: opts.threadId ?? null,
+        context_tag: opts.contextTag || 'general',
+        context_note: opts.contextNote || '',
+      },
+    });
+  },
+  applyCopilotAction(action, stressId = 'ref') {
+    return this.request(`/api/copilot/actions/apply?stress_id=${encodeURIComponent(stressId)}`, {
+      method: 'POST',
+      body: {
+        action_type: action.action_type,
+        title: action.title || '',
+        payload: action.payload || {},
+      },
+    });
   },
 };

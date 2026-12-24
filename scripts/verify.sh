@@ -26,7 +26,7 @@ print(f"  OK — version unique ?v={next(iter(all_versions))}")
 PY
 
 echo "=== [2/4] Syntaxe JS & ESLint (no-undef, doublons, code mort) ==="
-for f in frontend/api.js frontend/charts.js frontend/ratios.js frontend/app.js; do
+for f in frontend/api.js frontend/charts.js frontend/ratios.js frontend/copilot.js frontend/app.js; do
   node --check "$f"
   echo "  node --check $f: OK"
 done
@@ -126,10 +126,25 @@ assert data.startswith(b"SQLite format 3"), f"En-tête SQLite invalide : {data!r
 print("  GET /api/backups/download -> 200 OK (SQLite format 3)")
 PY
 
+# 7b. Copilot IA DAF (settings + mode offline)
+curl -sf -b "$COOKIES" "$BASE_URL/api/copilot/settings" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["settings"]["model"]=="gemini-2.5-flash"; print("  GET /api/copilot/settings (DAF) -> 200 OK")'
+curl -sf -b "$COOKIES" -X POST "$BASE_URL/api/copilot" \
+  -H 'Content-Type: application/json' \
+  -d '{"question":"Impact ciment +2%"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["mode"]=="offline" and "61211" in d["reply"]; print("  POST /api/copilot (DAF offline) -> 200 OK")'
+
 # 8. Logout -> session révoquée (401)
 curl -sf -b "$COOKIES" -c "$COOKIES" -X POST "$BASE_URL/api/auth/logout" >/dev/null
 CODE="$(curl -s -b "$COOKIES" -o /dev/null -w '%{http_code}' "$BASE_URL/api/workspace")"
 test "$CODE" = "401" || { echo "ERREUR: /api/workspace après logout a renvoyé $CODE (attendu 401)"; exit 1; }
 echo "  POST /api/auth/logout -> 200 OK (/api/workspace -> 401)"
+
+# 9. RBAC non-DAF sur Copilot -> 403
+COMPTA_COOKIES="$TMPDIR_SMOKE/compta_cookies.txt"
+curl -sf -c "$COMPTA_COOKIES" -X POST "$BASE_URL/api/auth/login" \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"compta@menaraprefa.ma","password":"Menara2026!"}' >/dev/null
+CODE="$(curl -s -b "$COMPTA_COOKIES" -o /dev/null -w '%{http_code}' "$BASE_URL/api/copilot/settings")"
+test "$CODE" = "403" || { echo "ERREUR: /api/copilot/settings (COMPTABLE) a renvoyé $CODE (attendu 403)"; exit 1; }
+echo "  GET /api/copilot/settings (COMPTABLE) -> 403 OK"
 
 echo "✅ VERIFY_ALL_PASSED"

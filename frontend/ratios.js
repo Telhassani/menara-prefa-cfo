@@ -2,7 +2,7 @@
  * Module Ratios par Catégorie (10/10 symétrique), Studio Comparateur & Tiroir d'Interprétation DAF
  * Menara Préfa Global — CGNC v2 · UI v2
  */
-import { niceTicks } from './charts.js?v=5';
+import { niceTicks } from './charts.js?v=6';
 
 export const YEARS = [2024, 2025, 2026, 2027, 2028];
 export const RATIO_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
@@ -408,10 +408,14 @@ export function renderRatioDetailDrawerContent(ui, fmtMoney, fmtPct, escAttr) {
       </ul>
     </div>`;
 
+  const isDaf = ui.ws?.user?.role === 'DAF';
   document.getElementById('ratioDetailFooter').innerHTML = `
-    <button onclick="${isSelected ? `appActions.closeRatioDetail();appActions.setRatioViewMode('compare')` : `appActions.toggleRatioSelect('${key}')`}" class="px-3 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold transition-colors">
-      ${isSelected ? 'Ouvrir dans le Comparateur' : '+ Ajouter au Comparateur'}
-    </button>
+    <div class="flex flex-wrap items-center gap-2">
+      <button onclick="${isSelected ? `appActions.closeRatioDetail();appActions.setRatioViewMode('compare')` : `appActions.toggleRatioSelect('${key}')`}" class="px-3 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold transition-colors">
+        ${isSelected ? 'Ouvrir dans le Comparateur' : '+ Ajouter au Comparateur'}
+      </button>
+      ${isDaf ? `<button onclick="appActions.closeRatioDetail();appActions.openCopilotWithPrompt('Explique le ratio ${escAttr(m.label)} (${ui.selectedYear}) par rapport à sa cible (${escAttr(m.target)}), ses causes probables et un plan d’action concret DAF.', 'etats', 'Ratio : ${escAttr(m.label)}')" class="px-3 py-2 rounded-lg border tint-primary font-semibold hover:opacity-90">✦ Expliquer avec IA</button>` : ''}
+    </div>
     <button onclick="appActions.closeRatioDetail();appActions.openPilotesTab('${m.pilotesTab}')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold hover:opacity-92 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">
       <span>Simuler dans Pilotes</span>${ICO_ARROW_R}
     </button>`;

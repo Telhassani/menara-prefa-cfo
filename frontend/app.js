@@ -1,6 +1,13 @@
-import { api } from './api.js?v=5';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=5';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=5';
+import { api } from './api.js?v=6';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=6';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=6';
+import {
+  getContextualChips,
+  renderCopilotHeader,
+  renderCopilotMessagesHTML,
+  renderCopilotSettingsPanel,
+  renderCopilotThreadsBar,
+} from './copilot.js?v=6';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -94,7 +101,15 @@ const ui = {
   importAllowUnbalanced: false,
   importCommitResult: null,
   loginPwVisible: false,
-  copilotMsgs: [{ role: 'ai', txt: 'Copilot Menara Préfa Global connecté à SQLite. Interrogez-moi sur les ratios, le DSO, le stress 13S, le seuil IS 100 MDH, la Loi 69-21 ou le journal d\'audit.' }],
+  copilotSettings: null,
+  copilotSettingsOpen: false,
+  copilotTestResult: null,
+  copilotThreads: [],
+  copilotThreadId: null,
+  copilotBusy: false,
+  copilotContextTag: 'general',
+  copilotContextNote: '',
+  copilotMsgs: [{ role: 'assistant', content: 'Copilot IA DAF **Menara Préfa Global** prêt. Posez vos questions, demandez une simulation **What-if** exacte, rédigez une **note Conseil Menara Holding** ou demandez une **action confirmable**.\n\n> Cliquez sur **⚙ Réglages** pour connecter votre clé Google AI Studio (**Gemini 2.5 Flash / Pro**).' }],
 };
 
 // -------------------- FORMATAGE & HELPERS --------------------
@@ -127,6 +142,11 @@ function fmtSignedPct(v, dec = 1) {
 function escAttr(s) { return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
 function openLoi69Count() { return (ui.ws?.week_schedule || []).filter(w => w.is_loi69 && !w.is_paid).length; }
 function isReadOnly() { return ui.ws?.user?.role === 'LECTURE'; }
+function isDaf() { return ui.ws?.user?.role === 'DAF'; }
+function aiBtn(label, prompt, tag = 'general', note = '') {
+  if (!isDaf()) return '';
+  return `<button onclick="appActions.openCopilotWithPrompt('${escAttr(prompt)}','${escAttr(tag)}','${escAttr(note)}')" class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border tint-primary text-xs font-semibold hover:opacity-90 whitespace-nowrap">${ICONS.sparkle}<span>${label}</span></button>`;
+}
 function getMonthClose(idx) { return (ui.ws?.monthly_closes || []).find(c => c.month_index === idx) || null; }
 function isMonthClosed(idx) { return getMonthClose(idx)?.status === 'CLOSED'; }
 function getPackHref() {
@@ -521,7 +541,8 @@ function renderJour() {
         <h1 class="text-[22px] font-bold tracking-tight leading-tight">Vue Jour — Poste Quotidien DAF</h1>
         <p class="text-xs mt-1" style="color:var(--muted-foreground);">Menara Préfa Global · Pilotage cash AWB / BCP, échéances S1 et alertes réglementaires</p>
       </div>
-      <div class="flex gap-2">
+      <div class="flex flex-wrap gap-2">
+        ${aiBtn('Brief matinal IA', 'Fais un brief matinal exécutif de ma trésorerie, des risques Loi 69-21 et des 2 priorités du jour.', 'jour', 'Vue Jour')}
         <button onclick="appActions.openAddFlowModal()" class="px-3.5 h-9 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">+ Ajouter un flux</button>
         <button onclick="appActions.navigate('treso')" class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs font-semibold">Plan 13S ${ICONS.arrowRight}</button>
       </div>
@@ -857,11 +878,14 @@ function renderEtats() {
         <h1 class="text-[22px] font-bold tracking-tight leading-tight">États de Synthèse &amp; Ratios</h1>
         <p class="text-xs mt-1" style="color:var(--muted-foreground);">Menara Préfa Global · Scénario <strong style="color:var(--foreground);">${ui.ws.active_scenario.name}</strong> · Cliquez une carte ou un ratio pour son interprétation DAF</p>
       </div>
-      ${showLegend ? `<span class="hidden sm:inline-flex items-center gap-2.5 text-xs px-2.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card)]" style="color:var(--muted-foreground);">
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-dashed" style="border-color:var(--primary);background:color-mix(in srgb,var(--primary) 12%,transparent);"></span>Saisie</span>
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-[var(--card-border)] bg-[var(--card-subtle)]"></span>Formule</span>
-        <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-dashed" style="border-color:var(--success);background:color-mix(in srgb,var(--success) 12%,transparent);"></span>Reçu</span>
-      </span>` : ''}
+      <div class="flex flex-wrap items-center gap-2">
+        ${aiBtn('Analyser avec IA', `Analyse les résultats et ratios ${y} (${ui.ws.active_scenario.name}) : points forts, zones de vigilance et 3 recommandations DAF.`, 'etats', `États & Ratios ${y}`)}
+        ${showLegend ? `<span class="hidden sm:inline-flex items-center gap-2.5 text-xs px-2.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card)]" style="color:var(--muted-foreground);">
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-dashed" style="border-color:var(--primary);background:color-mix(in srgb,var(--primary) 12%,transparent);"></span>Saisie</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-[var(--card-border)] bg-[var(--card-subtle)]"></span>Formule</span>
+          <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-sm border border-dashed" style="border-color:var(--success);background:color-mix(in srgb,var(--success) 12%,transparent);"></span>Reçu</span>
+        </span>` : ''}
+      </div>
     </div>
     ${kpiStrip}${tabs}${content}`;
 }
@@ -923,7 +947,10 @@ function renderClotureMensuelle() {
           </div>
 
           <label class="block space-y-1.5">
-            <span class="font-semibold" style="color:var(--muted-foreground);">Commentaire DAF (inclus dans le Pack Conseil)</span>
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-semibold" style="color:var(--muted-foreground);">Commentaire DAF (inclus dans le Pack Conseil)</span>
+              ${isDaf ? `<button type="button" onclick="appActions.openCopilotWithPrompt('Rédige un commentaire DAF concis (3 lignes) pour la clôture de ${MONTHS_FR[selIdx]} 2026 destiné au Pack Conseil Menara Holding.', 'cloture', 'Clôture ${MONTHS_FR[selIdx]} 2026')" class="text-[11px] font-semibold hover:underline" style="color:var(--primary);">✦ Rédiger avec IA</button>` : ''}
+            </div>
             <textarea id="closeCommentInput" rows="3" ${isClosed || ro ? 'disabled' : ''} placeholder="Ex : Rapprochement AWB/BCP validé, SIMPL-TVA et CNSS Damancom déposés…" class="w-full rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]">${selClose.comment || ''}</textarea>
           </label>
 
@@ -1011,7 +1038,7 @@ function renderTreso() {
       <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Balance Âgée Multi-Comptes (${ui.unit})</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[700px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Compte CGNC</th><th class="py-2.5 px-2.5 text-right">Non échu</th><th class="py-2.5 px-2.5 text-right">1–30 j</th><th class="py-2.5 px-2.5 text-right">31–60 j</th><th class="py-2.5 px-2.5 text-right">61–90 j</th><th class="py-2.5 px-2.5 text-right">&gt; 90 j</th><th class="py-2.5 px-4 text-right">Total</th></tr></thead><tbody>${aging.map(r => { const vals = r.slice(1); const tot = vals.reduce((a, b) => a + b, 0); return `<tr><td class="py-2.5 px-4 font-semibold">${r[0]}</td>${vals.map(v => `<td class="py-2.5 px-2.5 text-right font-mono tabular">${fmtMoney(v)}</td>`).join('')}<td class="py-2.5 px-4 text-right font-mono tabular font-bold bg-[var(--card-subtle)]">${fmtMoney(tot)}</td></tr>`; }).join('')}</tbody></table></div></div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${[['ar_profile', 'Profil Encaissement AR (%)', ar, arSum], ['ap_profile', 'Profil Décaissement AP (%)', ap, apSum]].map(([who, title, obj, sum]) => `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex justify-between text-xs"><span class="font-bold">${title}</span><span class="font-mono font-bold" style="color:${Math.abs(sum - 100) < 0.01 ? 'var(--success)' : 'var(--error)'};">Total = ${sum} %</span></div><table class="w-full exec-table border-collapse"><tbody>${[['m0', 'M (échéance)'], ['m1', 'M+1 (+30 j)'], ['m2', 'M+2 (+60 j)'], ['m3', 'M+3 (+90 j)'], ['loss', 'Perte / écart']].map(([k, l]) => `<tr><td class="py-2 px-4">${l}</td><td class="py-1 px-4 text-right"><div class="editable-chip py-0.5 px-1.5" style="width:92px;"><input ${ro} class="fin-num-input" type="number" value="${obj[k]}" onchange="appActions.updateProfile('${who}','${k}',this.value)" /></div></td></tr>`).join('')}</tbody></table></div>`).join('')}</div>`;
   }
-  return `<div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Graphique synchronisé à 2 bandes (Solde + Flux nets), 5 Stress Tests et lignes AWB / BCP</p></div>${kpis}${tabs}${content}`;
+  return `<div class="flex flex-wrap items-end justify-between gap-2"><div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Graphique synchronisé à 2 bandes (Solde + Flux nets), 5 Stress Tests et lignes AWB / BCP</p></div>${aiBtn('Diagnostiquer 13S IA', 'Diagnostique ma trésorerie 13 semaines (Référence vs Stress combiné), identifie le point bas et propose un plan d’action cash.', 'treso', 'Trésorerie 13S')}</div>${kpis}${tabs}${content}`;
 }
 
 // -------------------- PILIER 4 : POSTES À SUIVRE (GRILLES 12 MOIS PLEINE LARGEUR) --------------------
@@ -1155,7 +1182,10 @@ function renderPostes() {
   }
 
   return `
-    <div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Postes à Suivre — Fiscal &amp; Social</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Tour de contrôle pleine largeur : TVA (SIMPL), IS &amp; CSS (LF 50-25), Paie/CNSS/IR et délais Loi 69-21</p></div>
+    <div class="flex flex-wrap items-end justify-between gap-2">
+      <div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Postes à Suivre — Fiscal &amp; Social</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Tour de contrôle pleine largeur : TVA (SIMPL), IS &amp; CSS (LF 50-25), Paie/CNSS/IR et délais Loi 69-21</p></div>
+      ${aiBtn('Audit fiscal IA', 'Fais un audit fiscal rapide 2026P : risque seuil IS 100 MDH, TVA nette, suivi CNSS/Paie et exposition Loi 69-21.', 'postes', 'Postes à Suivre')}
+    </div>
     ${selectorCards}
     ${ribbonT1}
     ${detail}`;
@@ -1897,20 +1927,21 @@ window.appActions = {
       ${navMatches.map(p => `<button onclick="appActions.navigate('${p.id}');appActions.closeCmdK()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs font-medium"><span style="color:var(--muted-foreground);">${ICONS[p.icon]}</span><span>${p.lbl}</span></button>`).join('')}
       <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Ratios CGNC</div>
       ${ratioMatches.map(k => `<button onclick="appActions.openRatioDetail('${k}');appActions.closeCmdK()" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs"><span class="font-medium">${RATIO_META[k].label}</span><span class="font-mono" style="color:var(--subtle-foreground);">Cible ${RATIO_META[k].target}</span></button>`).join('')}
+      ${isDaf() ? `
       <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide flex items-center justify-between" style="color:var(--primary);">
-        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot Financier (SQLite live)</span>
+        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot IA DAF (Gemini 2.5)</span>
         <button onclick="appActions.closeCmdK();appActions.openCopilot()" class="font-medium normal-case hover:underline" style="color:var(--muted-foreground);">Ouvrir tiroir complet →</button>
       </div>
       <div class="px-2 pb-2 space-y-1.5">
-        ${q ? `<button onclick="appActions.cmdkAskCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold border tint-primary">Interroger Copilot : « ${q} »</button>` : `<button onclick="appActions.closeCmdK();appActions.openCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)]" style="color:var(--muted-foreground);">Ex : Impact ciment +2 %, DSO +10 jours, Seuil IS 100 MDH…</button>`}
-      </div>`;
+        ${q ? `<button onclick="appActions.cmdkAskCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold border tint-primary">Interroger Copilot : « ${escHtml(q)} »</button>` : `<button onclick="appActions.closeCmdK();appActions.openCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)]" style="color:var(--muted-foreground);">Ex : Impact ciment +2 %, DSO −10 jours, Note Conseil…</button>`}
+      </div>` : ''}`;
   },
   cmdkAskCopilot() {
+    if (!isDaf()) return;
     const q = (document.getElementById('cmdkInput')?.value || '').trim();
     if (!q) return;
     this.closeCmdK();
-    this.openCopilot();
-    this.askCop(q);
+    this.openCopilotWithPrompt(q, ui.activePillar, '');
   },
 
   // Traçabilité & Copilot complet
@@ -1924,24 +1955,219 @@ window.appActions = {
     document.getElementById('auditDrawer').classList.remove('hidden');
   },
   closeAudit() { document.getElementById('auditDrawer').classList.add('hidden'); },
-  openCopilot() {
-    document.getElementById('copilotChips').innerHTML = ['Impact ciment +2%', 'DSO +10 jours', 'Point bas stress combiné', 'Seuil IS 100 MDH', 'Alertes Loi 69-21', 'Écarts budget'].map(q => `<button onclick="appActions.askCop('${q}')" class="px-2.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card-subtle)] text-xs hover:border-[var(--primary)]">${q}</button>`).join('');
+  async openCopilot() {
+    if (!isDaf()) {
+      showToast('Le Copilot IA est réservé exclusivement au profil DAF.', true);
+      return;
+    }
+    ui.copilotContextTag = ui.activePillar || 'general';
     renderCop();
     document.getElementById('copilotBackdrop').classList.remove('hidden');
-    setTimeout(() => document.getElementById('copilotInput').focus(), 50);
+    setTimeout(() => document.getElementById('copilotInput')?.focus(), 50);
+    try {
+      const data = await api.getCopilotSettings();
+      ui.copilotSettings = data.settings;
+      ui.copilotThreads = data.threads || [];
+      if (!ui.copilotThreadId && ui.copilotThreads.length) {
+        const latestId = ui.copilotThreads[0].id;
+        ui.copilotThreadId = latestId;
+        const mRes = await api.getCopilotMessages(latestId);
+        if (mRes.messages?.length) ui.copilotMsgs = mRes.messages;
+      }
+      renderCop();
+    } catch (err) {
+      showToast(err.message || 'Impossible de charger les réglages Copilot', true);
+    }
   },
-  closeCopilot() { document.getElementById('copilotBackdrop').classList.add('hidden'); },
-  sendCopilot(e) { e.preventDefault(); const i = document.getElementById('copilotInput'); if (!i.value.trim()) return; this.askCop(i.value.trim()); i.value = ''; },
-  async askCop(q) {
-    ui.copilotMsgs.push({ role: 'user', txt: q });
+  async openCopilotWithPrompt(prompt, tag = 'general', note = '') {
+    if (!isDaf()) return;
+    ui.copilotContextTag = tag || ui.activePillar || 'general';
+    ui.copilotContextNote = note || '';
+    document.getElementById('copilotBackdrop').classList.remove('hidden');
     renderCop();
     try {
-      const res = await api.askCopilot(q);
-      ui.copilotMsgs.push({ role: 'ai', txt: res.reply });
+      const data = await api.getCopilotSettings();
+      ui.copilotSettings = data.settings;
+      ui.copilotThreads = data.threads || [];
+      renderCop();
+    } catch (_) {}
+    this.askCop(prompt);
+  },
+  closeCopilot() { document.getElementById('copilotBackdrop').classList.add('hidden'); },
+  toggleCopilotSettings() {
+    ui.copilotSettingsOpen = !ui.copilotSettingsOpen;
+    ui.copilotTestResult = null;
+    renderCop();
+  },
+  async saveCopilotSettings() {
+    const model = document.getElementById('cpModelSel')?.value || 'gemini-2.5-flash';
+    const dailyLimit = Number(document.getElementById('cpLimitInp')?.value ?? 50);
+    const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
+    try {
+      const res = await api.saveCopilotSettings({
+        model,
+        daily_limit: isNaN(dailyLimit) ? 50 : dailyLimit,
+        api_key: keyVal || null,
+      });
+      ui.copilotSettings = res.settings;
+      if (ui.ws?.copilot_meta) {
+        ui.ws.copilot_meta.has_api_key = res.settings.has_api_key;
+        ui.ws.copilot_meta.model = res.settings.model;
+      }
+      ui.copilotTestResult = null;
+      if (document.getElementById('cpKeyInp')) document.getElementById('cpKeyInp').value = '';
+      renderCop();
+      showToast('Réglages Copilot Gemini enregistrés');
     } catch (err) {
-      ui.copilotMsgs.push({ role: 'ai', txt: `Erreur Copilot : ${err.message}` });
+      showToast(err.message, true);
+    }
+  },
+  async clearCopilotKey() {
+    try {
+      const res = await api.saveCopilotSettings({
+        model: ui.copilotSettings?.model || 'gemini-2.5-flash',
+        daily_limit: ui.copilotSettings?.daily_limit ?? 50,
+        clear_key: true,
+      });
+      ui.copilotSettings = res.settings;
+      ui.copilotTestResult = null;
+      renderCop();
+      showToast('Clé API supprimée (mode hors-ligne actif)');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  async testCopilotKey() {
+    const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
+    const model = document.getElementById('cpModelSel')?.value || ui.copilotSettings?.model || 'gemini-2.5-flash';
+    ui.copilotTestResult = { ok: true, message: 'Test de connexion Gemini en cours…' };
+    renderCop();
+    try {
+      const res = await api.testCopilotConnection({ api_key: keyVal || null, model });
+      ui.copilotTestResult = res;
+    } catch (err) {
+      ui.copilotTestResult = { ok: false, message: err.message };
     }
     renderCop();
+  },
+  newCopilotThread() {
+    ui.copilotThreadId = null;
+    ui.copilotMsgs = [{ role: 'assistant', content: 'Nouveau fil prêt. Posez votre question financière, demandez une simulation **What-if** ou une action confirmable.' }];
+    renderCop();
+    document.getElementById('copilotInput')?.focus();
+  },
+  async selectCopilotThread(threadId) {
+    try {
+      const res = await api.getCopilotMessages(threadId);
+      ui.copilotThreadId = threadId;
+      ui.copilotMsgs = res.messages || [];
+      renderCop();
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  async deleteCopilotThread(threadId, ev) {
+    if (ev) ev.stopPropagation();
+    try {
+      const res = await api.deleteCopilotThread(threadId);
+      ui.copilotThreads = res.threads || [];
+      if (Number(ui.copilotThreadId) === Number(threadId)) {
+        this.newCopilotThread();
+      } else {
+        renderCop();
+      }
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  sendCopilot(e) {
+    e.preventDefault();
+    const i = document.getElementById('copilotInput');
+    if (!i || !i.value.trim() || ui.copilotBusy) return;
+    const q = i.value.trim();
+    i.value = '';
+    this.askCop(q);
+  },
+  async askCop(q) {
+    if (!isDaf() || ui.copilotBusy) return;
+    ui.copilotMsgs.push({ role: 'user', content: q });
+    ui.copilotBusy = true;
+    renderCop();
+    try {
+      const res = await api.askCopilot(q, {
+        threadId: ui.copilotThreadId,
+        contextTag: ui.copilotContextTag || ui.activePillar || 'general',
+        contextNote: ui.copilotContextNote || '',
+      });
+      ui.copilotThreadId = res.thread_id;
+      ui.copilotThreads = res.threads || ui.copilotThreads;
+      if (res.settings) ui.copilotSettings = res.settings;
+      ui.copilotMsgs.push(
+        res.message || {
+          role: 'assistant',
+          content: res.reply,
+          meta: {
+            mode: res.mode,
+            model: res.model,
+            proposed_actions: res.proposed_actions || [],
+            tools_used: [],
+          },
+        }
+      );
+    } catch (err) {
+      ui.copilotMsgs.push({ role: 'assistant', content: `> **Erreur Copilot** : ${err.message}`, meta: { mode: 'offline' } });
+    } finally {
+      ui.copilotBusy = false;
+      renderCop();
+    }
+  },
+  async applyCopilotAction(msgIdx, actIdx) {
+    const msg = ui.copilotMsgs[msgIdx];
+    const acts = msg?.meta?.proposed_actions || [];
+    const act = acts[actIdx];
+    if (!act || act._status === 'applied') return;
+    try {
+      const ws = await api.applyCopilotAction(act, ui.stressId);
+      act._status = 'applied';
+      ui.ws = ws;
+      renderAll();
+      renderCop();
+      showToast(ws.action_summary || 'Action Copilot appliquée');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  dismissCopilotAction(msgIdx, actIdx) {
+    const msg = ui.copilotMsgs[msgIdx];
+    const acts = msg?.meta?.proposed_actions || [];
+    if (acts[actIdx]) {
+      acts[actIdx]._status = 'dismissed';
+      renderCop();
+    }
+  },
+  async copyCopilotMsg(msgIdx) {
+    const msg = ui.copilotMsgs[msgIdx];
+    const txt = msg?.content || msg?.txt || '';
+    try {
+      await navigator.clipboard.writeText(txt);
+      showToast('Réponse copiée dans le presse-papiers');
+    } catch (_) {
+      showToast('Copie impossible sur ce navigateur', true);
+    }
+  },
+  exportCopilotMsg(msgIdx) {
+    const msg = ui.copilotMsgs[msgIdx];
+    const txt = msg?.content || msg?.txt || '';
+    const blob = new window.Blob([txt], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `MenaraPrefa_Memo_DAF_${new Date().toISOString().slice(0, 10)}.md`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    showToast('Mémo Markdown exporté (.md)');
   },
 
   // Modales (RBAC / Version Scénario / Flux S1 / Tâche / Mapping)
@@ -1982,6 +2208,12 @@ window.appActions = {
     api.setToken('');
     ui.ws = null;
     ui.pilotesOpen = false;
+    ui.copilotSettings = null;
+    ui.copilotSettingsOpen = false;
+    ui.copilotTestResult = null;
+    ui.copilotThreads = [];
+    ui.copilotThreadId = null;
+    ui.copilotMsgs = [{ role: 'assistant', content: 'Copilot IA DAF **Menara Préfa Global** prêt.' }];
     this.closeModal();
     this.closeCmdK();
     this.closeAudit();
@@ -2184,9 +2416,25 @@ window.appActions = {
 };
 
 function renderCop() {
+  const hdr = document.getElementById('copilotHeaderSlot');
+  if (hdr) hdr.innerHTML = renderCopilotHeader(ui, escHtml, ICONS);
+  const st = document.getElementById('copilotSettingsSlot');
+  if (st) st.innerHTML = renderCopilotSettingsPanel(ui, escHtml, escAttr);
+  const th = document.getElementById('copilotThreadsSlot');
+  if (th) th.innerHTML = renderCopilotThreadsBar(ui, escHtml);
+  const chips = document.getElementById('copilotChips');
+  if (chips) {
+    chips.innerHTML = getContextualChips(ui.copilotContextTag || ui.activePillar)
+      .map(q => `<button onclick="appActions.askCop('${escAttr(q)}')" class="px-2.5 py-1 rounded-full border border-[var(--card-border)] bg-[var(--card-subtle)] text-[11px] hover:border-[var(--primary)]">${escHtml(q)}</button>`)
+      .join('');
+  }
   const box = document.getElementById('copilotMsgs');
-  box.innerHTML = ui.copilotMsgs.map(m => `<div class="flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}"><div class="max-w-[90%] rounded-xl px-3.5 py-2 border ${m.role === 'user' ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card-subtle)] border-[var(--card-border)]'}">${m.txt}</div></div>`).join('');
-  box.scrollTop = box.scrollHeight;
+  if (box) {
+    box.innerHTML = renderCopilotMessagesHTML(ui, escHtml, escAttr, ICONS);
+    box.scrollTop = box.scrollHeight;
+  }
+  const sendBtn = document.getElementById('copilotSendBtn');
+  if (sendBtn) sendBtn.disabled = !!ui.copilotBusy;
 }
 
 document.addEventListener('keydown', e => {

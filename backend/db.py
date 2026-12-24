@@ -1,7 +1,9 @@
 """Couche SQLite persistante, authentification/RBAC et piste d'audit pour Menara Préfa Global."""
 from __future__ import annotations
 
+import base64
 import hashlib
+import hmac
 import json
 import os
 import re
@@ -279,6 +281,40 @@ def init_db() -> None:
                 created_by TEXT NOT NULL,
                 created_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS copilot_settings (
+                id INTEGER PRIMARY KEY CHECK(id = 1),
+                api_key_enc TEXT NOT NULL DEFAULT '',
+                model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+                daily_limit INTEGER NOT NULL DEFAULT 50,
+                updated_at TEXT NOT NULL,
+                updated_by TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS copilot_threads (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                title TEXT NOT NULL,
+                context_tag TEXT NOT NULL DEFAULT 'general',
+                created_at TEXT NOT NULL,
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS copilot_messages (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                thread_id INTEGER NOT NULL REFERENCES copilot_threads(id) ON DELETE CASCADE,
+                role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+                content TEXT NOT NULL,
+                meta_json TEXT NOT NULL DEFAULT '{}',
+                created_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS copilot_usage (
+                usage_date TEXT PRIMARY KEY,
+                request_count INTEGER NOT NULL DEFAULT 0,
+                input_tokens INTEGER NOT NULL DEFAULT 0,
+                output_tokens INTEGER NOT NULL DEFAULT 0
+            );
             """
         )
         _ensure_schema_migrations(conn)
@@ -302,6 +338,44 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             created_by TEXT NOT NULL,
             created_at TEXT NOT NULL
         )"""
+    )
+
+    conn.executescript(
+        """
+        CREATE TABLE IF NOT EXISTS copilot_settings (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            api_key_enc TEXT NOT NULL DEFAULT '',
+            model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+            daily_limit INTEGER NOT NULL DEFAULT 50,
+            updated_at TEXT NOT NULL,
+            updated_by TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS copilot_threads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            title TEXT NOT NULL,
+            context_tag TEXT NOT NULL DEFAULT 'general',
+            created_at TEXT NOT NULL,
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS copilot_messages (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            thread_id INTEGER NOT NULL REFERENCES copilot_threads(id) ON DELETE CASCADE,
+            role TEXT NOT NULL CHECK(role IN ('user','assistant')),
+            content TEXT NOT NULL,
+            meta_json TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS copilot_usage (
+            usage_date TEXT PRIMARY KEY,
+            request_count INTEGER NOT NULL DEFAULT 0,
+            input_tokens INTEGER NOT NULL DEFAULT 0,
+            output_tokens INTEGER NOT NULL DEFAULT 0
+        );
+        """
     )
 
     # Migration de l'ancien compte DAF démo vers elhassani.tariq@gmail.com
@@ -713,6 +787,8 @@ def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[
             ).fetchone()
             if s_row:
                 saved_session = dict(s_row)
+        cs_row = conn.execute("SELECT * FROM copilot_settings WHERE id = 1").fetchone()
+        saved_copilot_settings = dict(cs_row) if cs_row else None
 
     # Restauration à chaud WAL-safe
     db_path = get_db_path()
@@ -738,6 +814,23 @@ def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[
             ],
         )
         _prune_snapshots(conn)
+
+        # Préserver la configuration chiffrée Gemini Copilot
+        if saved_copilot_settings:
+            conn.execute(
+                """INSERT INTO copilot_settings(id, api_key_enc, model, daily_limit, updated_at, updated_by)
+                   VALUES (1,?,?,?,?,?)
+                   ON CONFLICT(id) DO UPDATE SET
+                     api_key_enc=excluded.api_key_enc, model=excluded.model,
+                     daily_limit=excluded.daily_limit, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+                (
+                    saved_copilot_settings["api_key_enc"],
+                    saved_copilot_settings["model"],
+                    saved_copilot_settings["daily_limit"],
+                    saved_copilot_settings["updated_at"],
+                    saved_copilot_settings["updated_by"],
+                ),
+            )
 
         # Préserver le mot de passe et le statut must_change_password de l'utilisateur courant
         existing_u = conn.execute(
@@ -826,4 +919,284 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         )
     _checkpoint_wal()
     return auto_snap
+
+
+# ---------------------------------------------------------------------------
+# Copilot IA DAF — Chiffrement clé API, Réglages, Usage & Historique borné
+# ---------------------------------------------------------------------------
+ALLOWED_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")
+MAX_COPILOT_THREADS = 5
+MAX_COPILOT_MESSAGES = 40
+
+
+def _get_copilot_secret() -> bytes:
+    """Clé maîtresse 32 octets stockée hors dépôt (0600) pour chiffrer la clé Gemini en SQLite."""
+    secret_path = get_db_path().parent / ".copilot_secret"
+    secret_path.parent.mkdir(parents=True, exist_ok=True)
+    if secret_path.exists():
+        raw = secret_path.read_bytes()
+        if len(raw) >= 32:
+            return raw[:32]
+    key = secrets.token_bytes(32)
+    fd = os.open(str(secret_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.write(fd, key)
+    finally:
+        os.close(fd)
+    return key
+
+
+def _ctr_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+    out = bytearray()
+    counter = 0
+    while len(out) < length:
+        block = hashlib.sha256(key + nonce + counter.to_bytes(4, "big")).digest()
+        out.extend(block)
+        counter += 1
+    return bytes(out[:length])
+
+
+def encrypt_secret(plaintext: str) -> str:
+    """Chiffrement authentifié stdlib (SHA-256 CTR + HMAC-SHA256)."""
+    if not plaintext:
+        return ""
+    key = _get_copilot_secret()
+    nonce = secrets.token_bytes(16)
+    pt = plaintext.encode("utf-8")
+    ks = _ctr_keystream(key, nonce, len(pt))
+    ct = bytes(a ^ b for a, b in zip(pt, ks))
+    mac = hmac.new(key, b"v1:" + nonce + ct, hashlib.sha256).digest()
+    return "v1:" + ":".join(
+        base64.urlsafe_b64encode(part).decode("ascii") for part in (nonce, ct, mac)
+    )
+
+
+def decrypt_secret(ciphertext: str) -> str:
+    if not ciphertext or not ciphertext.startswith("v1:"):
+        return ""
+    try:
+        _, nonce_b64, ct_b64, mac_b64 = ciphertext.split(":", 3)
+        nonce = base64.urlsafe_b64decode(nonce_b64.encode("ascii"))
+        ct = base64.urlsafe_b64decode(ct_b64.encode("ascii"))
+        mac = base64.urlsafe_b64decode(mac_b64.encode("ascii"))
+    except Exception:
+        return ""
+    key = _get_copilot_secret()
+    expected = hmac.new(key, b"v1:" + nonce + ct, hashlib.sha256).digest()
+    if not hmac.compare_digest(mac, expected):
+        return ""
+    ks = _ctr_keystream(key, nonce, len(ct))
+    pt = bytes(a ^ b for a, b in zip(ct, ks))
+    try:
+        return pt.decode("utf-8")
+    except UnicodeDecodeError:
+        return ""
+
+
+def mask_api_key(key: str) -> str:
+    if not key:
+        return ""
+    if len(key) <= 10:
+        return "••••" + key[-2:]
+    return f"{key[:4]}••••{key[-4:]}"
+
+
+def _today_utc() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%d")
+
+
+def resolve_gemini_api_key(conn: sqlite3.Connection) -> tuple[str, str]:
+    """Retourne (api_key, source) avec priorité UI chiffrée puis variable env GEMINI_API_KEY."""
+    row = conn.execute("SELECT api_key_enc FROM copilot_settings WHERE id = 1").fetchone()
+    if row and row["api_key_enc"]:
+        dec = decrypt_secret(row["api_key_enc"])
+        if dec:
+            return dec, "ui"
+    env_key = os.environ.get("GEMINI_API_KEY", "").strip()
+    if env_key:
+        return env_key, "env"
+    return "", "none"
+
+
+def get_copilot_usage_today(conn: sqlite3.Connection) -> dict[str, Any]:
+    today = _today_utc()
+    row = conn.execute(
+        "SELECT request_count, input_tokens, output_tokens FROM copilot_usage WHERE usage_date = ?",
+        (today,),
+    ).fetchone()
+    if not row:
+        return {"date": today, "requests": 0, "input_tokens": 0, "output_tokens": 0}
+    return {
+        "date": today,
+        "requests": int(row["request_count"]),
+        "input_tokens": int(row["input_tokens"]),
+        "output_tokens": int(row["output_tokens"]),
+    }
+
+
+def record_copilot_usage(conn: sqlite3.Connection, input_tokens: int = 0, output_tokens: int = 0) -> None:
+    today = _today_utc()
+    conn.execute(
+        """INSERT INTO copilot_usage(usage_date, request_count, input_tokens, output_tokens)
+           VALUES (?, 1, ?, ?)
+           ON CONFLICT(usage_date) DO UPDATE SET
+             request_count = request_count + 1,
+             input_tokens = input_tokens + excluded.input_tokens,
+             output_tokens = output_tokens + excluded.output_tokens""",
+        (today, max(0, int(input_tokens)), max(0, int(output_tokens))),
+    )
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%d")
+    conn.execute("DELETE FROM copilot_usage WHERE usage_date < ?", (cutoff,))
+
+
+def get_copilot_settings(conn: sqlite3.Connection) -> dict[str, Any]:
+    row = conn.execute(
+        "SELECT model, daily_limit, updated_at, updated_by FROM copilot_settings WHERE id = 1"
+    ).fetchone()
+    model = row["model"] if (row and row["model"] in ALLOWED_GEMINI_MODELS) else "gemini-2.5-flash"
+    daily_limit = int(row["daily_limit"]) if row else 50
+    key, source = resolve_gemini_api_key(conn)
+    return {
+        "model": model,
+        "allowed_models": list(ALLOWED_GEMINI_MODELS),
+        "daily_limit": daily_limit,
+        "has_api_key": bool(key),
+        "key_source": source,
+        "key_masked": mask_api_key(key),
+        "max_threads": MAX_COPILOT_THREADS,
+        "max_messages": MAX_COPILOT_MESSAGES,
+        "updated_at": row["updated_at"] if row else None,
+        "updated_by": row["updated_by"] if row else None,
+        "usage_today": get_copilot_usage_today(conn),
+    }
+
+
+def save_copilot_settings(
+    conn: sqlite3.Connection,
+    *,
+    model: str,
+    daily_limit: int,
+    updated_by: str,
+    api_key: str | None = None,
+    clear_key: bool = False,
+) -> dict[str, Any]:
+    model_clean = (model or "gemini-2.5-flash").strip()
+    if model_clean not in ALLOWED_GEMINI_MODELS:
+        raise ValueError(f"Modèle Gemini non supporté : {model_clean}")
+    limit_clean = max(0, min(5000, int(daily_limit)))
+
+    cur = conn.execute("SELECT api_key_enc FROM copilot_settings WHERE id = 1").fetchone()
+    api_key_enc = cur["api_key_enc"] if cur else ""
+    if clear_key:
+        api_key_enc = ""
+    elif api_key is not None and api_key.strip():
+        api_key_enc = encrypt_secret(api_key.strip())
+
+    conn.execute(
+        """INSERT INTO copilot_settings(id, api_key_enc, model, daily_limit, updated_at, updated_by)
+           VALUES (1,?,?,?,?,?)
+           ON CONFLICT(id) DO UPDATE SET
+             api_key_enc=excluded.api_key_enc, model=excluded.model,
+             daily_limit=excluded.daily_limit, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+        (api_key_enc, model_clean, limit_clean, now_iso(), updated_by),
+    )
+    return get_copilot_settings(conn)
+
+
+def _prune_copilot_threads(conn: sqlite3.Connection, user_id: int) -> None:
+    old = conn.execute(
+        "SELECT id FROM copilot_threads WHERE user_id = ? ORDER BY updated_at DESC, id DESC LIMIT -1 OFFSET ?",
+        (user_id, MAX_COPILOT_THREADS),
+    ).fetchall()
+    for r in old:
+        conn.execute("DELETE FROM copilot_threads WHERE id = ?", (r["id"],))
+
+
+def list_copilot_threads(conn: sqlite3.Connection, user_id: int) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        """SELECT t.id, t.title, t.context_tag, t.created_at, t.updated_at,
+                  (SELECT COUNT(*) FROM copilot_messages m WHERE m.thread_id = t.id) AS message_count
+           FROM copilot_threads t
+           WHERE t.user_id = ?
+           ORDER BY t.updated_at DESC, t.id DESC
+           LIMIT ?""",
+        (user_id, MAX_COPILOT_THREADS),
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def create_copilot_thread(conn: sqlite3.Connection, user_id: int, title: str, context_tag: str = "general") -> dict[str, Any]:
+    ts = now_iso()
+    clean_title = (title or "Nouvelle analyse DAF").strip()[:70] or "Nouvelle analyse DAF"
+    clean_tag = (context_tag or "general").strip()[:32] or "general"
+    cur = conn.execute(
+        "INSERT INTO copilot_threads(user_id, title, context_tag, created_at, updated_at) VALUES (?,?,?,?,?)",
+        (user_id, clean_title, clean_tag, ts, ts),
+    )
+    tid = cur.lastrowid
+    _prune_copilot_threads(conn, user_id)
+    return {
+        "id": tid,
+        "title": clean_title,
+        "context_tag": clean_tag,
+        "created_at": ts,
+        "updated_at": ts,
+        "message_count": 0,
+    }
+
+
+def get_copilot_messages(conn: sqlite3.Connection, thread_id: int, user_id: int) -> list[dict[str, Any]]:
+    owner = conn.execute("SELECT id FROM copilot_threads WHERE id = ? AND user_id = ?", (thread_id, user_id)).fetchone()
+    if not owner:
+        raise ValueError("Fil de conversation introuvable.")
+    rows = conn.execute(
+        "SELECT id, thread_id, role, content, meta_json, created_at FROM copilot_messages WHERE thread_id = ? ORDER BY id ASC",
+        (thread_id,),
+    ).fetchall()
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        try:
+            item["meta"] = json.loads(item.pop("meta_json") or "{}")
+        except json.JSONDecodeError:
+            item["meta"] = {}
+        out.append(item)
+    return out
+
+
+def append_copilot_message(
+    conn: sqlite3.Connection,
+    thread_id: int,
+    role: str,
+    content: str,
+    meta: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    ts = now_iso()
+    meta_str = json.dumps(meta or {}, ensure_ascii=False)
+    cur = conn.execute(
+        "INSERT INTO copilot_messages(thread_id, role, content, meta_json, created_at) VALUES (?,?,?,?,?)",
+        (thread_id, role, content, meta_str, ts),
+    )
+    mid = cur.lastrowid
+    conn.execute("UPDATE copilot_threads SET updated_at = ? WHERE id = ?", (ts, thread_id))
+    old = conn.execute(
+        "SELECT id FROM copilot_messages WHERE thread_id = ? ORDER BY id DESC LIMIT -1 OFFSET ?",
+        (thread_id, MAX_COPILOT_MESSAGES),
+    ).fetchall()
+    for r in old:
+        conn.execute("DELETE FROM copilot_messages WHERE id = ?", (r["id"],))
+    return {
+        "id": mid,
+        "thread_id": thread_id,
+        "role": role,
+        "content": content,
+        "meta": meta or {},
+        "created_at": ts,
+    }
+
+
+def delete_copilot_thread(conn: sqlite3.Connection, thread_id: int, user_id: int) -> bool:
+    cur = conn.execute("DELETE FROM copilot_threads WHERE id = ? AND user_id = ?", (thread_id, user_id))
+    return cur.rowcount > 0
+
 
