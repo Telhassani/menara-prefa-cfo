@@ -1,15 +1,19 @@
 """Suite de tests automatisés — MVP Menara Préfa Global (CGNC v2, SQLite, RBAC, Imports, Exports)."""
 from __future__ import annotations
 
+import asyncio
 import os
+import shutil
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
+from starlette.requests import Request
 
 from backend.copilot import answer_copilot
-from backend.db import UPLOADS_DIR, get_conn, init_db
+from backend.db import UPLOADS_DIR, get_conn, hash_password, init_db
 from backend.engine import BASE_H13S, BASE_PILOTES, YEARS, compute_13s, compute_60m
 from backend.exporters import export_cgnc_csv, export_loi6921_csv, export_pack_conseil_html, export_simpl_tva_csv
 from backend.importers import parse_csv_balance, parse_pdf_file, parse_xlsx_file
@@ -21,6 +25,7 @@ from backend.main import (
     RoleSwitchReq,
     ScenarioCloneReq,
     ScenarioPatchReq,
+    app,
     clone_scenario,
     copilot_chat,
     get_workspace,
@@ -37,17 +42,17 @@ from backend.main import (
 
 class TestMenaraPrefaMVP(unittest.TestCase):
     def setUp(self) -> None:
-        self._tmp = tempfile.NamedTemporaryFile(suffix=".db", delete=False)
-        self._tmp.close()
-        os.environ["MENARA_DB_PATH"] = self._tmp.name
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self._db_path = Path(self._tmpdir.name) / "test_menara.db"
+        os.environ["MENARA_DB_PATH"] = str(self._db_path)
         init_db()
         with get_conn() as conn:
-            self.daf = dict(conn.execute("SELECT id, email, full_name, role FROM users WHERE role='DAF'").fetchone())
-            self.cac = dict(conn.execute("SELECT id, email, full_name, role FROM users WHERE role='LECTURE'").fetchone())
+            self.daf = dict(conn.execute("SELECT id, email, full_name, role, must_change_password FROM users WHERE role='DAF'").fetchone())
+            self.cac = dict(conn.execute("SELECT id, email, full_name, role, must_change_password FROM users WHERE role='LECTURE'").fetchone())
 
     def tearDown(self) -> None:
         os.environ.pop("MENARA_DB_PATH", None)
-        Path(self._tmp.name).unlink(missing_ok=True)
+        self._tmpdir.cleanup()
 
     def test_engine_balance_and_tfr_invariants(self) -> None:
         for overrides in ({}, {"dso": 85, "a61211": 28.0}, {"dio": 42, "dpo": 35, "growth": 10.0}):
@@ -197,6 +202,243 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         # Réouverture par le DAF -> OPEN
         ws_reopen = unlock_month(2026, 5, user=self.daf)
         self.assertEqual(ws_reopen["monthly_closes"][5]["status"], "OPEN")
+
+    def _make_req(self, cookie_token: str | None = None) -> Request:
+        headers = []
+        if cookie_token:
+            headers.append((b"cookie", f"menara_session={cookie_token}".encode("latin-1")))
+        return Request({"type": "http", "method": "GET", "path": "/", "headers": headers})
+
+    def test_auth_required_login_change_password_and_logout(self) -> None:
+        from backend.main import (
+            ChangePasswordReq,
+            CreateUserReq,
+            LoginReq,
+            change_password,
+            create_user,
+            download_sqlite_backup,
+            get_current_user,
+            login,
+            logout,
+            require_daf,
+        )
+
+        # Sans authentification : get_current_user -> 401
+        with self.assertRaises(HTTPException) as ctx_no_auth:
+            get_current_user(self._make_req(), x_auth_token=None)
+        self.assertEqual(ctx_no_auth.exception.status_code, 401)
+
+        # Mauvais mot de passe -> 401
+        with self.assertRaises(HTTPException) as ctx_bad:
+            login(LoginReq(email="elhassani.tariq@gmail.com", password="wrong"), Response())
+        self.assertEqual(ctx_bad.exception.status_code, 401)
+
+        # Connexion DAF avec email personnel -> cookie HttpOnly + must_change_password=True
+        resp = Response()
+        body = login(LoginReq(email="elhassani.tariq@gmail.com", password="Menara2026!"), resp)
+        self.assertEqual(body["user"]["role"], "DAF")
+        self.assertTrue(body["user"]["must_change_password"])
+        self.assertIn("menara_session=", resp.headers.get("set-cookie", ""))
+        self.assertIn("HttpOnly", resp.headers.get("set-cookie", ""))
+        token = body["token"]
+
+        # Authentification via cookie HttpOnly
+        authed_user = get_current_user(self._make_req(cookie_token=token), x_auth_token=None)
+        self.assertEqual(authed_user["email"], "elhassani.tariq@gmail.com")
+        ws = get_workspace(stress_id="ref", user=authed_user)
+        self.assertEqual(len(ws["test_kit"]), 4)
+
+        # Changement de mot de passe -> must_change_password=False
+        cp = change_password(
+            ChangePasswordReq(current_password="Menara2026!", new_password="NewSecurePassword2027!"),
+            user=authed_user,
+        )
+        self.assertFalse(cp["user"]["must_change_password"])
+
+        # Ancien mot de passe refusé
+        with self.assertRaises(HTTPException) as ctx_old:
+            login(LoginReq(email="elhassani.tariq@gmail.com", password="Menara2026!"), Response())
+        self.assertEqual(ctx_old.exception.status_code, 401)
+
+        # Création d'un compte via DAF
+        cu = create_user(
+            CreateUserReq(email="nouveau@menaraprefa.ma", full_name="Test Lecteur", role="LECTURE", password="TempPass2026!"),
+            user=authed_user,
+        )
+        self.assertTrue(any(u["email"] == "nouveau@menaraprefa.ma" for u in cu["users"]))
+
+        # Logout invalide la session
+        lo_resp = Response()
+        logout(self._make_req(cookie_token=token), lo_resp, x_auth_token=None)
+        with self.assertRaises(HTTPException) as ctx_after:
+            get_current_user(self._make_req(cookie_token=token), x_auth_token=token)
+        self.assertEqual(ctx_after.exception.status_code, 401)
+
+        # RBAC non-DAF -> 403 sur require_daf (backups/download, reset-demo, switch-role)
+        with get_conn() as conn:
+            compta = dict(conn.execute("SELECT id, email, full_name, role, must_change_password FROM users WHERE role='COMPTABLE'").fetchone())
+        with self.assertRaises(HTTPException) as ctx_403:
+            require_daf(compta)
+        self.assertEqual(ctx_403.exception.status_code, 403)
+        # DAF peut télécharger la base SQLite
+        dl = download_sqlite_backup(user=authed_user)
+        self.assertTrue(dl.body.startswith(b"SQLite format 3"))
+
+    def test_guided_import_wizard_and_test_kit(self) -> None:
+        from backend.main import CommitImportReq, download_test_kit_file, import_commit, import_preview
+
+        # 1) Balance 2025R réaliste : équilibrée (0 DH) + 3 comptes ERP non mappés
+        pv25 = asyncio.run(import_preview(file=None, test_kit_id="balance_2025_realiste", fiscal_year="2025", user=self.daf))
+        parsed25 = pv25["parsed"]
+        self.assertTrue(parsed25["balanced"])
+        self.assertAlmostEqual(parsed25["balance_diff"], 0.0, places=2)
+        self.assertAlmostEqual(parsed25["cgnc_summary"]["ca_ht"], 651_200_000.0, places=1)
+        self.assertAlmostEqual(parsed25["cgnc_summary"]["achats_612"], 222_700_000.0, places=1)
+        unmapped_codes = {u["raw_account"] for u in parsed25["unmapped_accounts"]}
+        self.assertEqual(unmapped_codes, {"612900", "345600", "441800"})
+
+        # Commit avec validation des 3 mappings -> snapshot auto + lignes en base
+        new_mappings = [
+            MappingCreateReq(internal_code=u["raw_account"], label=u["label"], official_cgnc=u["suggested_cgnc"], audit_note=u["reason"])
+            for u in parsed25["unmapped_accounts"]
+        ]
+        cm25 = import_commit(
+            CommitImportReq(
+                preview_id=pv25["preview_id"],
+                fiscal_year="2025",
+                apply_pilotes=True,
+                new_mappings=new_mappings,
+                allow_unbalanced=False,
+            ),
+            user=self.daf,
+        )
+        self.assertGreater(cm25["tb_count"], 40)
+        self.assertEqual(cm25["import_report"]["new_mappings_saved"], 3)
+        self.assertIsNotNone(cm25.get("auto_snapshot"))
+        self.assertTrue(any(m["internal_code"] == "612900" and m["official_cgnc"] == "61219" for m in cm25["mappings"]))
+
+        # 2) Balance 2024R réaliste : équilibrée, CA 604.6 MDH
+        pv24 = asyncio.run(import_preview(file=None, test_kit_id="balance_2024_realiste", fiscal_year="2024", user=self.daf))
+        self.assertTrue(pv24["parsed"]["balanced"])
+        self.assertAlmostEqual(pv24["parsed"]["cgnc_summary"]["ca_ht"], 604_600_000.0, places=1)
+
+        # 3) Balance anomalie déséquilibrée -> bloquée HTTP 422
+        pv_bad = asyncio.run(import_preview(file=None, test_kit_id="balance_anomalie_test", fiscal_year="2026", user=self.daf))
+        self.assertFalse(pv_bad["parsed"]["balanced"])
+        self.assertAlmostEqual(pv_bad["parsed"]["balance_diff"], 1_250_000.0, places=1)
+        with self.assertRaises(HTTPException) as ctx_422:
+            import_commit(
+                CommitImportReq(preview_id=pv_bad["preview_id"], fiscal_year="2026", allow_unbalanced=False),
+                user=self.daf,
+            )
+        self.assertEqual(ctx_422.exception.status_code, 422)
+
+        # 4) Liasse fiscale 2025 PDF valide
+        pv_pdf = asyncio.run(import_preview(file=None, test_kit_id="liasse_fiscale_2025_pdf", fiscal_year="2025", user=self.daf))
+        self.assertIn("Liasse", pv_pdf["parsed"]["keywords"])
+
+        # Téléchargement direct Kit Test
+        dl = download_test_kit_file("balance_2025_realiste", user=self.daf)
+        self.assertIn("Balance_Generale_MenaraPrefa_2025R.csv", dl.headers.get("content-disposition", ""))
+
+    def test_sqlite_backup_and_restore(self) -> None:
+        from backend.main import (
+            ChangePasswordReq,
+            LoginReq,
+            SnapshotCreateReq,
+            change_password,
+            create_snapshot_endpoint,
+            download_sqlite_backup,
+            get_current_user,
+            login,
+            reset_demo_endpoint,
+            restore_snapshot_endpoint,
+        )
+
+        body = login(LoginReq(email="elhassani.tariq@gmail.com", password="Menara2026!"), Response())
+        tok = body["token"]
+        user = body["user"]
+
+        # État 1 : pilote a61211 = 29.0
+        patch_active_scenario(ScenarioPatchReq(pilotes={"a61211": 29.0}), stress_id="ref", user=user)
+
+        # Snapshot manuel
+        sn = create_snapshot_endpoint(SnapshotCreateReq(name="Avant test ciment", reason="Manuel"), user=user)
+        snap_id = sn["snapshot"]["id"]
+
+        # État 2 : pilote a61211 = 35.0 + changement de mot de passe
+        ws2 = patch_active_scenario(ScenarioPatchReq(pilotes={"a61211": 35.0}), stress_id="ref", user=user)
+        self.assertAlmostEqual(ws2["active_scenario"]["pilotes"]["a61211"], 35.0)
+        change_password(
+            ChangePasswordReq(current_password="Menara2026!", new_password="KeptPassword2027!"),
+            user=user,
+        )
+
+        # Téléchargement binaire SQLite valide
+        dl = download_sqlite_backup(user=user)
+        self.assertTrue(dl.body.startswith(b"SQLite format 3"))
+
+        # Restauration : pilote revient à 29.0, session active ET mot de passe changés préservés
+        rest = restore_snapshot_endpoint(snap_id, self._make_req(cookie_token=tok), x_auth_token=tok, user=user)
+        self.assertAlmostEqual(rest["active_scenario"]["pilotes"]["a61211"], 29.0)
+        self.assertTrue(any(s["id"] == snap_id for s in rest["snapshots"]))
+        me_after = get_current_user(self._make_req(cookie_token=tok), x_auth_token=None)
+        self.assertFalse(me_after["must_change_password"])
+
+        # Reset démo : snapshot auto créé, pilote revient au Central, utilisateur & mot de passe préservés
+        rst = reset_demo_endpoint(self._make_req(cookie_token=tok), x_auth_token=tok, user=me_after)
+        self.assertAlmostEqual(rst["active_scenario"]["pilotes"]["a61211"], BASE_PILOTES["a61211"])
+        self.assertGreaterEqual(len(rst["snapshots"]), 2)
+        self.assertIsNotNone(login(LoginReq(email="elhassani.tariq@gmail.com", password="KeptPassword2027!"), Response())["token"])
+
+    def test_legacy_db_migration_to_tariq_email(self) -> None:
+        from backend.main import LoginReq, get_current_user, login
+
+        legacy_dir = tempfile.TemporaryDirectory()
+        try:
+            legacy_db = Path(legacy_dir.name) / "legacy.db"
+            conn = sqlite3.connect(str(legacy_db))
+            conn.executescript(
+                """
+                CREATE TABLE users (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    email TEXT UNIQUE NOT NULL,
+                    full_name TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    password_hash TEXT NOT NULL,
+                    created_at TEXT NOT NULL
+                );
+                CREATE TABLE sessions (
+                    token TEXT PRIMARY KEY,
+                    user_id INTEGER NOT NULL,
+                    expires_at TEXT NOT NULL
+                );
+                """
+            )
+            conn.execute(
+                "INSERT INTO users(email, full_name, role, password_hash, created_at) VALUES (?,?,?,?,?)",
+                ("daf@menaraprefa.ma", "M. Tazi", "DAF", hash_password("menara2026"), "2026-01-01T00:00:00Z"),
+            )
+            conn.execute(
+                "INSERT INTO sessions(token, user_id, expires_at) VALUES ('old_tok', 1, '2099-01-01T00:00:00Z')"
+            )
+            conn.commit()
+            conn.close()
+
+            os.environ["MENARA_DB_PATH"] = str(legacy_db)
+            init_db()
+
+            # Ancien token révoqué
+            with self.assertRaises(HTTPException) as ctx:
+                get_current_user(self._make_req(), x_auth_token="old_tok")
+            self.assertEqual(ctx.exception.status_code, 401)
+            # Nouvel email DAF migré avec Menara2026! et must_change_password=True
+            res = login(LoginReq(email="elhassani.tariq@gmail.com", password="Menara2026!"), Response())
+            self.assertTrue(res["user"]["must_change_password"])
+            self.assertEqual(res["user"]["full_name"], "Tariq El Hassani")
+        finally:
+            os.environ["MENARA_DB_PATH"] = str(self._db_path)
+            legacy_dir.cleanup()
 
 
 if __name__ == "__main__":

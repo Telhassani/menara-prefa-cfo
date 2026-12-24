@@ -7,3 +7,5 @@ data/*.db-shm
 .env
 .venv/
 *.log
+data/snapshots/
+data/uploads/_staging/

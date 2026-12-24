@@ -9,10 +9,60 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=2" />
+  <link rel="stylesheet" href="/styles.css?v=3" />
 </head>
 <body class="antialiased">
-  <div id="app" class="min-h-screen flex bg-[var(--background)] text-[var(--foreground)] overflow-x-clip">
+  <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
+  <div id="loginScreen" class="hidden fixed inset-0 z-50 flex flex-col items-center justify-center p-4 sm:p-6 bg-[var(--background)] text-[var(--foreground)]">
+    <div class="absolute top-4 right-4 flex items-center gap-2">
+      <button id="btnThemeLogin" onclick="appActions.toggleTheme()" title="Basculer Clair / Sombre" class="w-9 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] flex items-center justify-center" style="color:var(--muted-foreground);" aria-label="Basculer thème Clair ou Sombre"></button>
+    </div>
+
+    <div class="w-full max-w-[420px] surface-elevated rounded-2xl p-6 sm:p-8 space-y-6">
+      <div class="flex items-center gap-3">
+        <div class="w-11 h-11 rounded-xl flex items-center justify-center font-bold text-sm tracking-tight shrink-0" style="background:var(--primary);color:var(--primary-foreground);">MP</div>
+        <div class="min-w-0">
+          <div class="text-base font-bold tracking-tight leading-tight">Menara Préfa Global</div>
+          <div class="text-xs mt-0.5" style="color:var(--muted-foreground);">Cockpit Exécutif DAF · CGNC v2</div>
+        </div>
+      </div>
+
+      <div class="space-y-1">
+        <h1 class="text-xl font-bold tracking-tight">Connexion sécurisée</h1>
+        <p class="text-xs leading-relaxed" style="color:var(--muted-foreground);">Identifiez-vous pour accéder aux états financiers, à la trésorerie 13S et au coffre fiscal.</p>
+      </div>
+
+      <div id="loginErrorBox" class="hidden p-3 rounded-xl border tint-error text-xs font-medium"></div>
+
+      <form onsubmit="appActions.submitLogin(event)" class="space-y-4">
+        <label class="block space-y-1.5">
+          <span class="text-xs font-semibold" style="color:var(--muted-foreground);">Adresse e-mail professionnelle</span>
+          <input id="loginEmail" type="email" required autocomplete="username" placeholder="nom@menaraprefa.ma" class="w-full h-10 rounded-xl border border-[var(--card-border)] bg-[var(--background)] px-3.5 text-sm focus:outline-none focus:border-[var(--primary)]" />
+        </label>
+
+        <label class="block space-y-1.5">
+          <span class="text-xs font-semibold" style="color:var(--muted-foreground);">Mot de passe</span>
+          <div class="relative">
+            <input id="loginPassword" type="password" required autocomplete="current-password" placeholder="••••••••" class="w-full h-10 rounded-xl border border-[var(--card-border)] bg-[var(--background)] pl-3.5 pr-20 text-sm focus:outline-none focus:border-[var(--primary)]" />
+            <button type="button" onclick="appActions.toggleLoginPw()" id="loginPwToggleBtn" class="absolute right-2 top-1/2 -translate-y-1/2 px-2 py-1 rounded-md text-[11px] font-semibold hover:bg-[var(--card-subtle)]" style="color:var(--muted-foreground);">Afficher</button>
+          </div>
+        </label>
+
+        <button id="loginSubmitBtn" type="submit" class="w-full h-10 rounded-xl text-sm font-semibold hover:opacity-92 transition-opacity flex items-center justify-center gap-2" style="background:var(--primary);color:var(--primary-foreground);">
+          <span>Se connecter au Cockpit</span>
+        </button>
+      </form>
+
+      <div class="pt-4 border-t border-[var(--card-border)] flex items-start gap-2.5 text-[11px] leading-relaxed" style="color:var(--subtle-foreground);">
+        <span class="w-2 h-2 rounded-full mt-1 shrink-0" style="background:var(--success);"></span>
+        <span>Session HTTP-Only chiffrée (7 jours) · Contrôle d'accès par rôle (RBAC&nbsp;: DAF, Trésorier, Comptable, CAC) · Journal d'audit actif.</span>
+      </div>
+    </div>
+
+    <div class="mt-5 text-[11px] font-mono" style="color:var(--subtle-foreground);">Menara Holding · Marrakech · Accès privé Tailscale</div>
+  </div>
+
+  <div id="app" class="hidden min-h-screen flex bg-[var(--background)] text-[var(--foreground)] overflow-x-clip">
 
     <!-- ==================== SIDEBAR DESKTOP RÉTRACTABLE (236px ↔ 68px) ==================== -->
     <aside id="sidebar" class="sidebar-shell hidden lg:flex flex-col sticky top-0 h-screen shrink-0 z-30" aria-label="Navigation principale DAF">
@@ -105,7 +155,7 @@
   </div>
 
   <!-- ==================== BOTTOM TAB BAR MOBILE (< 768px) ==================== -->
-  <nav id="mobileBottomNav" class="md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--card-border)] bg-[var(--card)] flex items-stretch justify-around px-1" style="padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 16px rgba(0,0,0,0.08);" aria-label="Navigation mobile DAF"></nav>
+  <nav id="mobileBottomNav" class="hidden md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--card-border)] bg-[var(--card)] flex items-stretch justify-around px-1" style="padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 16px rgba(0,0,0,0.08);" aria-label="Navigation mobile DAF"></nav>
 
   <!-- ==================== TIROIR ATELIER PILOTES LIVE ==================== -->
   <div id="pilotesBackdrop" class="fixed inset-0 z-40 hidden" style="background: rgba(0,0,0,0.44);" onclick="appActions.togglePilotesPane(false)"></div>
@@ -190,7 +240,7 @@
         <h2 id="modalTitle" class="text-sm font-bold">Action</h2>
         <button id="btnCloseModal" onclick="appActions.closeModal()" class="w-7 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" aria-label="Fermer"></button>
       </div>
-      <div id="modalBody" class="p-4 text-xs space-y-3"></div>
+      <div id="modalBody" class="p-4 text-xs space-y-3 max-h-[82vh] overflow-y-auto"></div>
     </div>
   </div>
 
@@ -199,6 +249,6 @@
 
   <div id="toastArea" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
 
-  <script type="module" src="/app.js?v=2"></script>
+  <script type="module" src="/app.js?v=3"></script>
 </body>
 </html>

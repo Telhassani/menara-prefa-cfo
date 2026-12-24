@@ -16,6 +16,7 @@ export const api = {
     }
     const res = await fetch(path, {
       ...opts,
+      credentials: 'same-origin',
       headers,
       body: opts.body && !(opts.body instanceof FormData) && typeof opts.body !== 'string'
         ? JSON.stringify(opts.body)
@@ -35,6 +36,21 @@ export const api = {
   },
   getWorkspace(stressId = 'ref') {
     return this.request(`/api/workspace?stress_id=${encodeURIComponent(stressId)}`);
+  },
+  login(email, password) {
+    return this.request('/api/auth/login', { method: 'POST', body: { email, password } });
+  },
+  logout() {
+    return this.request('/api/auth/logout', { method: 'POST' });
+  },
+  changePassword(currentPassword, newPassword) {
+    return this.request('/api/auth/change-password', {
+      method: 'POST',
+      body: { current_password: currentPassword, new_password: newPassword },
+    });
+  },
+  createUser(payload) {
+    return this.request('/api/auth/users', { method: 'POST', body: payload });
   },
   switchRole(email) {
     return this.request('/api/auth/switch-role', { method: 'POST', body: { email } });
@@ -93,8 +109,27 @@ export const api = {
     fd.append('apply_pilotes', String(applyPilotes));
     return this.request('/api/import/upload', { method: 'POST', body: fd });
   },
+  previewImport({ file = null, testKitId = null, fiscalYear = '2026' } = {}) {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    if (testKitId) fd.append('test_kit_id', testKitId);
+    fd.append('fiscal_year', fiscalYear);
+    return this.request('/api/import/preview', { method: 'POST', body: fd });
+  },
+  commitImport(payload) {
+    return this.request('/api/import/commit', { method: 'POST', body: payload });
+  },
   syncBundledExcel() {
     return this.request('/api/import/sync-excel-model', { method: 'POST' });
+  },
+  createSnapshot(name, reason = 'Manuel') {
+    return this.request('/api/backups/snapshot', { method: 'POST', body: { name, reason } });
+  },
+  restoreSnapshot(snapshotId) {
+    return this.request(`/api/backups/${snapshotId}/restore`, { method: 'POST' });
+  },
+  resetDemo() {
+    return this.request('/api/backups/reset-demo', { method: 'POST' });
   },
   askCopilot(question) {
     return this.request('/api/copilot', { method: 'POST', body: { question } });

@@ -1,6 +1,6 @@
-import { api } from './api.js?v=2';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=2';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=2';
+import { api } from './api.js?v=3';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=3';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=3';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -86,6 +86,14 @@ const ui = {
   auditTab: 'import',
   ctrlFilter: 'Tous',
   lastImportReport: null,
+  importStep: 1,
+  importYear: '2025',
+  importPreview: null,
+  importDraftMappings: {},
+  importApplyPilotes: true,
+  importAllowUnbalanced: false,
+  importCommitResult: null,
+  loginPwVisible: false,
   copilotMsgs: [{ role: 'ai', txt: 'Copilot Menara Préfa Global connecté à SQLite. Interrogez-moi sur les ratios, le DSO, le stress 13S, le seuil IS 100 MDH, la Loi 69-21 ou le journal d\'audit.' }],
 };
 
@@ -183,6 +191,7 @@ function hydrateStaticIcons() {
   set('btnExpandSb', ICONS.chevRight);
   set('btnThemeSb', isDark ? ICONS.sun : ICONS.moon);
   set('btnThemeMob', isDark ? ICONS.sun : ICONS.moon);
+  set('btnThemeLogin', isDark ? ICONS.sun : ICONS.moon);
   set('icoSearchTop', ICONS.search);
   set('icoCmdkSearch', ICONS.search);
   set('icoPilotesMob', ICONS.sliders);
@@ -1152,43 +1161,326 @@ function renderPostes() {
     ${detail}`;
 }
 
-// -------------------- PILIER 5 : DONNÉES, IMPORT RÉEL & AUDIT --------------------
-function renderAudit() {
-  const tabs = underlineTabs([['import', 'Import Réel & Coffre'], ['mapping', 'Mapping CGNC / PCG'], ['controles', `Contrôles (${ui.ws.controls.passed}/${ui.ws.controls.total})`], ['trail', 'Piste d\'Audit']], ui.auditTab, 'auditTab');
-  let body = '';
-  if (ui.auditTab === 'import') {
-    const rep = ui.lastImportReport;
-    body = `
-      <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5 text-xs">
-        ${[['ERP Maison Menara', 'Prêt · CSV / API', 'Import encours AR/AP & stocks', 'tint-success'], ['Comptabilité Interne', 'Adaptateur CGNC', 'Mapping auto 8 règles', 'tint-primary'], ['Banques AWB & BCP', 'Relevés PDF / CSV', 'Soldes matin & LCN', 'tint-success'], ['Modele-CGNC-v2.xlsx', 'Excel Natif', '30 onglets synchronisables', 'tint-success']].map(([n, st, d, cls]) => `<div class="surface-elevated rounded-2xl p-4 space-y-2"><div class="text-[14px] font-bold">${n}</div><span class="inline-flex px-2 py-0.5 rounded-full border font-semibold ${cls}">${st}</span><div style="color:var(--muted-foreground);">${d}</div></div>`).join('')}
-      </div>
-      <div class="surface-elevated rounded-2xl p-6 border-2 border-dashed flex flex-col items-center text-center gap-3" style="border-color:var(--border);">
+function fmtMadExact(v) {
+  const n = Number(v || 0);
+  const neg = n < -0.004;
+  const abs = Math.abs(n).toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return `${neg ? MINUS : ''}${abs} DH`;
+}
+function fmtBytes(b) {
+  const n = Number(b || 0);
+  return n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${(n / (1024 * 1024)).toFixed(2)} MB`;
+}
+function escHtml(s) {
+  return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+
+function renderImportStepper() {
+  const steps = [
+    [1, '1. Source & Kit Test'],
+    [2, '2. Contrôle & Mapping'],
+    [3, '3. Confirmation'],
+  ];
+  return `<div class="flex flex-wrap items-center gap-2 text-xs pb-1">
+    ${steps.map(([num, lbl], idx) => {
+      const active = ui.importStep === num;
+      const done = ui.importStep > num;
+      const cls = active
+        ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent font-bold'
+        : done
+          ? 'tint-success font-semibold'
+          : 'bg-[var(--card)] border-[var(--card-border)]';
+      return `<div class="inline-flex items-center gap-2">
+        <span class="px-3 py-1.5 rounded-full border ${cls} whitespace-nowrap">${done ? '✓ ' : ''}${lbl}</span>
+        ${idx < steps.length - 1 ? `<span style="color:var(--subtle-foreground);">→</span>` : ''}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+
+function renderImportWizard() {
+  const ro = isReadOnly();
+  const isDaf = ui.ws.user?.role === 'DAF';
+  const kit = ui.ws.test_kit || [];
+  let stepHtml = '';
+
+  if (ui.importStep === 1) {
+    stepHtml = `
+      <div class="surface-elevated rounded-2xl p-5 sm:p-6 border-2 border-dashed flex flex-col items-center text-center gap-3" style="border-color:var(--border);">
         <div class="w-11 h-11 rounded-2xl flex items-center justify-center tint-primary border">${ICONS.upload}</div>
         <div>
-          <div class="text-sm font-bold">Import Réel de Fichiers (.csv Balance, .xlsx CGNC, .pdf Liasses)</div>
-          <div class="text-xs mt-1" style="color:var(--muted-foreground);">Auto-détection Classes 6–7, mapping CGNC et archivage SQLite (${ui.ws.tb_count} lignes en base).</div>
+          <div class="text-sm font-bold">Importer un fichier comptable (.csv Balance, .xlsx CGNC, .pdf Liasse)</div>
+          <div class="text-xs mt-1" style="color:var(--muted-foreground);">Aucune écriture immédiate : le fichier est d'abord contrôlé (équilibre Débit/Crédit, codes ERP non mappés, synthèse CGNC).</div>
         </div>
-        <div class="flex flex-wrap justify-center gap-2 pt-1">
-          <label class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-92" style="background:var(--primary);color:var(--primary-foreground);">
+        <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+          <select aria-label="Exercice fiscal" onchange="appActions.setImportYear(this.value)" class="h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-xs font-semibold">
+            ${['2024', '2025', '2026'].map(y => `<option value="${y}" ${ui.importYear === y ? 'selected' : ''}>Exercice ${y}</option>`).join('')}
+          </select>
+          <label class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-92 ${ro ? 'opacity-50 pointer-events-none' : ''}" style="background:var(--primary);color:var(--primary-foreground);">
             ${ICONS.upload.replace('w-5 h-5', 'w-3.5 h-3.5')} Choisir CSV / XLSX / PDF
-            <input type="file" accept=".csv,.xlsx,.pdf" class="hidden" onchange="appActions.handleFileUpload(this)" />
+            <input type="file" accept=".csv,.xlsx,.pdf" class="hidden" ${ro ? 'disabled' : ''} onchange="appActions.previewUploadedFile(this)" />
           </label>
-          <button onclick="appActions.syncExcel()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-xs font-semibold">${ICONS.refresh} Synchroniser CGNC-v2.xlsx</button>
+          <button ${ro ? 'disabled' : ''} onclick="appActions.syncExcel()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-xs font-semibold disabled:opacity-50">${ICONS.refresh} Sync CGNC-v2.xlsx</button>
         </div>
-        ${rep ? `<div class="w-full max-w-xl p-3 rounded-xl border tint-success text-xs text-left"><div class="font-bold">✓ ${rep.filename} — ${rep.status}</div><div>Convention : <strong>${rep.convention}</strong> ${rep.sheet_count ? `· ${rep.sheet_count} onglets · ${rep.formula_count} formules` : ''} ${rep.line_count ? `· ${rep.line_count} lignes (${rep.mapped_count} mappées)` : ''} ${rep.pages ? `· ${rep.pages} page(s)` : ''}</div></div>` : ''}
       </div>
-      <div class="flex flex-wrap gap-2 text-xs">
-        <a href="/api/export/cgnc.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export CGNC (.csv)</a>
-        <a href="/api/export/simpl-tva.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export SIMPL-TVA (.csv)</a>
-        <a href="/api/export/loi6921.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export Loi 69-21 (.csv)</a>
-      </div>
-      <div class="surface-elevated rounded-2xl overflow-hidden">
-        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Coffre Documents &amp; Liasses (${ui.ws.documents.length} fichiers)</div>
-        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[580px]">
-          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Fichier</th><th class="py-2.5 px-3 text-left">Type</th><th class="py-2.5 px-2 text-center">Ex.</th><th class="py-2.5 px-3 text-left">Convention / Note</th><th class="py-2.5 px-2 text-center">Taille</th><th class="py-2.5 px-4 text-right">Statut</th></tr></thead>
-          <tbody>${ui.ws.documents.map(f => `<tr><td class="py-2.5 px-4 font-medium">${f.filename}</td><td class="py-2.5 px-3" style="color:var(--muted-foreground);">${f.doc_type}</td><td class="py-2.5 px-2 text-center font-mono">${f.fiscal_year}</td><td class="py-2.5 px-3" style="color:var(--muted-foreground);">${f.detected_convention || '—'}</td><td class="py-2.5 px-2 text-center font-mono" style="color:var(--subtle-foreground);">${f.file_size}</td><td class="py-2.5 px-4 text-right"><span class="px-2 py-0.5 rounded-full border font-semibold ${f.status === 'Alerte' ? 'tint-error' : 'tint-success'}">${f.status}</span></td></tr>`).join('')}</tbody>
-        </table></div>
+
+      <div class="space-y-2.5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[14px] font-bold">Kit de test réaliste — CGNC Maroc (Menara Préfa Global)</h2>
+            <p class="text-xs" style="color:var(--muted-foreground);">Pas encore de fichier réel ? Testez l'assistant en 1 clic sur nos jeux synthétiques équilibrés, avec anomalies ERP ou PDF.</p>
+          </div>
+          <span class="px-2.5 py-1 rounded-full border tint-primary text-[11px] font-mono font-semibold">${kit.length} jeux disponibles</span>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          ${kit.map(item => {
+            const toneCls = item.badge_tone === 'ok' ? 'tint-success' : item.badge_tone === 'warn' ? 'tint-warning' : item.badge_tone === 'err' ? 'tint-error' : 'tint-primary';
+            return `<div class="surface-elevated rounded-2xl p-4 flex flex-col justify-between gap-3">
+              <div class="space-y-1.5">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="font-bold text-[13px] leading-snug">${escHtml(item.title)}</div>
+                  <span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold shrink-0 whitespace-nowrap ${toneCls}">${escHtml(item.badge)}</span>
+                </div>
+                <div class="font-mono text-[11px]" style="color:var(--subtle-foreground);">${escHtml(item.filename)} · Ex. ${item.fiscal_year}</div>
+                <p class="leading-relaxed" style="color:var(--muted-foreground);">${escHtml(item.description)}</p>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--card-border)]">
+                <button ${ro ? 'disabled' : ''} onclick="appActions.previewTestKit('${item.id}')" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">Tester dans l'assistant ${ICONS.arrowRight}</button>
+                <a href="/api/import/test-kit/${encodeURIComponent(item.id)}/download" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-xs font-semibold">${ICONS.down} Télécharger</a>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
       </div>`;
+  } else if (ui.importStep === 2 && ui.importPreview) {
+    const pv = ui.importPreview;
+    const p = pv.parsed || {};
+    const isCsv = pv.ext === '.csv';
+    const balanced = !isCsv || !!p.balanced;
+    const unmapped = p.unmapped_accounts || [];
+    const sum = p.cgnc_summary || {};
+    const pil = p.extracted_pilotes || {};
+    const pilKeys = Object.keys(pil);
+    const previewLines = (p.preview_lines || []).slice(0, 25);
+    const canCommit = !ro && (balanced || (isDaf && ui.importAllowUnbalanced));
+
+    const summaryCards = isCsv ? `
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+        ${[
+          ['CA HT (711/712)', sum.ca_ht],
+          ['Achats (612)', sum.achats_612],
+          ['Externes (613/614)', sum.externes_613_614],
+          ['Personnel (617)', sum.personnel_617],
+          ['Clients (342)', sum.clients_342],
+          ['Stocks (31)', sum.stocks_31],
+          ['Fournisseurs (441)', sum.fournisseurs_441],
+          ['Banques (514)', sum.banques_514],
+        ].map(([l, v]) => `<div class="p-3 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">${l}</div><div class="font-mono font-bold tabular text-sm mt-0.5">${fmtMoney(v || 0, true)}</div></div>`).join('')}
+      </div>` : '';
+
+    const pilLabelMap = {
+      a61211: 'Ciment / CA (%)', a61212: 'Acier / CA (%)', a61213: 'Granulats / CA (%)',
+      a61219: 'Autres mat. / CA (%)', dso: 'DSO Clients (j)', dio: 'DIO Stocks (j)', dpo: 'DPO Fournisseurs (j)',
+    };
+
+    stepHtml = `
+      <div class="surface-elevated rounded-2xl p-5 space-y-4 text-xs">
+        <div class="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[var(--card-border)]">
+          <div>
+            <div class="text-[11px] font-mono uppercase font-bold" style="color:var(--primary);">Prévisualisation en staging · Aucune écriture SQLite</div>
+            <h2 class="text-base font-bold mt-0.5">${escHtml(pv.filename)}</h2>
+            <div class="mt-0.5" style="color:var(--muted-foreground);">${escHtml(pv.doc_type)} · ${escHtml(pv.file_size)} · Exercice <strong>${escHtml(pv.fiscal_year)}</strong> · Convention : <strong>${escHtml(p.convention || '—')}</strong></div>
+          </div>
+          <button onclick="appActions.resetImportWizard()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--border)] font-semibold">← Changer de fichier</button>
+        </div>
+
+        ${isCsv ? `
+          <div class="p-4 rounded-xl border ${balanced ? 'tint-success' : 'tint-error'} space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="font-bold text-sm">${balanced ? '✓ Balance équilibrée — Contrôle Débit/Crédit valide' : '⛔ Import bloqué — Écart Débit / Crédit détecté'}</div>
+              <span class="font-mono font-bold">Écart : ${fmtMadExact(p.balance_diff)}</span>
+            </div>
+            <div class="flex flex-wrap gap-x-5 gap-y-1 font-mono text-[11px]">
+              <span>Total Débit : <strong>${fmtMadExact(p.total_debit)}</strong></span>
+              <span>Total Crédit : <strong>${fmtMadExact(p.total_credit)}</strong></span>
+              <span>Lignes : <strong>${p.line_count}</strong> (${p.mapped_count || 0} mappées)</span>
+            </div>
+            ${!balanced ? (isDaf
+              ? `<label class="pt-1 flex items-center gap-2 font-semibold cursor-pointer">
+                   <input type="checkbox" class="cb-custom" ${ui.importAllowUnbalanced ? 'checked' : ''} onchange="appActions.toggleImportAllowUnbalanced(this.checked)" />
+                   <span>Forcer l'import malgré le déséquilibre (dérogation DAF tracée dans l'audit)</span>
+                 </label>`
+              : `<div class="pt-1 font-medium">Corrigez l'écart dans le fichier source ou connectez-vous en profil <strong>DAF</strong> pour une dérogation exceptionnelle.</div>`) : ''}
+          </div>`
+        : pv.ext === '.pdf' ? `
+          <div class="p-4 rounded-xl border tint-primary space-y-1.5">
+            <div class="font-bold text-sm">✓ Document PDF valide — ${p.pages || 1} page(s)</div>
+            <div>Mots-clés détectés : <strong>${(p.keywords || []).length ? escHtml(p.keywords.join(', ')) : 'Aucun'}</strong></div>
+            <div>Exercices détectés : <strong class="font-mono">${(p.years_detected || []).length ? escHtml(p.years_detected.join(', ')) : '—'}</strong></div>
+          </div>`
+        : `
+          <div class="p-4 rounded-xl border tint-primary space-y-1.5">
+            <div class="font-bold text-sm">✓ Classeur Excel valide — ${p.sheet_count || 0} onglets · ${p.formula_count || 0} formules</div>
+            <div style="color:var(--muted-foreground);">${escHtml(p.status || '')}</div>
+          </div>`}
+
+        ${summaryCards}
+
+        ${unmapped.length ? `
+          <div class="rounded-xl border border-[var(--card-border)] overflow-hidden">
+            <div class="px-4 py-2.5 bg-[var(--card-subtle)] border-b border-[var(--card-border)] flex flex-wrap justify-between items-center gap-2">
+              <span class="font-bold" style="color:var(--warning);">⚠ ${unmapped.length} compte(s) ERP non mappé(s) détecté(s) — Validation 1 clic</span>
+              <span style="color:var(--muted-foreground);">Enregistrés dans le Mapping CGNC lors de la confirmation</span>
+            </div>
+            <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[600px]">
+              <thead><tr class="bg-[var(--card)]"><th class="py-2 px-3 text-left">Code ERP</th><th class="py-2 px-3 text-left">Libellé</th><th class="py-2 px-3 text-right">Solde net</th><th class="py-2 px-3 text-left">Compte CGNC cible</th><th class="py-2 px-3 text-left">Raison</th></tr></thead>
+              <tbody>${unmapped.map(u => {
+                const draftVal = ui.importDraftMappings[u.raw_account] ?? u.suggested_cgnc ?? '';
+                return `<tr>
+                  <td class="py-2 px-3 font-mono font-bold" style="color:var(--warning);">${escHtml(u.raw_account)}</td>
+                  <td class="py-2 px-3">${escHtml(u.label)}</td>
+                  <td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(u.net_balance, true)}</td>
+                  <td class="py-1.5 px-3"><input type="text" value="${escAttr(draftVal)}" oninput="appActions.updateDraftMapping('${escAttr(u.raw_account)}', this.value)" class="w-28 h-7 px-2 rounded-md border border-[var(--card-border)] bg-[var(--background)] font-mono font-semibold text-xs focus:outline-none focus:border-[var(--primary)]" /></td>
+                  <td class="py-2 px-3" style="color:var(--muted-foreground);">${escHtml(u.reason)}</td>
+                </tr>`;
+              }).join('')}</tbody>
+            </table></div>
+          </div>` : ''}
+
+        ${pilKeys.length ? `
+          <div class="p-3.5 rounded-xl surface-subtle space-y-2">
+            <label class="flex items-center gap-2 font-semibold cursor-pointer">
+              <input type="checkbox" class="cb-custom" ${ui.importApplyPilotes ? 'checked' : ''} onchange="appActions.toggleImportApplyPilotes(this.checked)" />
+              <span>Appliquer les ${pilKeys.length} pilotes extraits au scénario actif (<strong>${escHtml(ui.ws.active_scenario.name)}</strong>)</span>
+            </label>
+            <div class="flex flex-wrap gap-1.5">
+              ${pilKeys.map(k => `<span class="px-2 py-0.5 rounded-md border border-[var(--card-border)] bg-[var(--card)] font-mono text-[11px]">${escHtml(pilLabelMap[k] || k)} : <strong>${String(pil[k]).replace('.', ',')}</strong></span>`).join('')}
+            </div>
+          </div>` : ''}
+
+        ${previewLines.length ? `
+          <details class="rounded-xl border border-[var(--card-border)] overflow-hidden" open>
+            <summary class="px-4 py-2.5 bg-[var(--card-subtle)] font-bold cursor-pointer">Aperçu des lignes (${previewLines.length} / ${p.line_count || previewLines.length})</summary>
+            <div class="max-h-64 overflow-y-auto overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[580px]">
+              <thead class="sticky top-0 bg-[var(--card)]"><tr><th class="py-2 px-3 text-left">Compte</th><th class="py-2 px-3 text-left">Mappé</th><th class="py-2 px-3 text-left">Libellé</th><th class="py-2 px-3 text-right">Débit</th><th class="py-2 px-3 text-right">Crédit</th></tr></thead>
+              <tbody>${previewLines.map(ln => `<tr><td class="py-1.5 px-3 font-mono">${escHtml(ln.raw_account)}</td><td class="py-1.5 px-3 font-mono" style="color:${ln.mapped_cgnc !== ln.raw_account ? 'var(--success)' : 'var(--muted-foreground)'};">${escHtml(ln.mapped_cgnc)}</td><td class="py-1.5 px-3 truncate max-w-[260px]">${escHtml(ln.label)}</td><td class="py-1.5 px-3 text-right font-mono tabular">${ln.debit ? fmtMoney(ln.debit) : '—'}</td><td class="py-1.5 px-3 text-right font-mono tabular">${ln.credit ? fmtMoney(ln.credit) : '—'}</td></tr>`).join('')}</tbody>
+            </table></div>
+          </details>` : ''}
+
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--card-border)]">
+          <button onclick="appActions.resetImportWizard()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold">Annuler</button>
+          <button id="btnCommitImport" ${canCommit ? '' : 'disabled'} onclick="appActions.commitStagedImport()" class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg font-semibold hover:opacity-92 disabled:opacity-45" style="background:var(--primary);color:var(--primary-foreground);">
+            ${ICONS.check} <span>Valider &amp; Importer (snapshot auto)</span>
+          </button>
+        </div>
+      </div>`;
+  } else if (ui.importStep === 3 && ui.importCommitResult) {
+    const rep = ui.importCommitResult.report || {};
+    const snap = ui.importCommitResult.snapshot || null;
+    const appliedKeys = Object.keys(rep.applied_pilotes || {});
+    stepHtml = `
+      <div class="surface-elevated rounded-2xl p-6 space-y-4 text-xs">
+        <div class="flex items-start gap-3">
+          <div class="w-10 h-10 rounded-xl flex items-center justify-center tint-success border shrink-0">${ICONS.check}</div>
+          <div>
+            <h2 class="text-base font-bold">Import validé &amp; enregistré en base SQLite</h2>
+            <p class="mt-0.5" style="color:var(--muted-foreground);"><strong>${escHtml(rep.filename)}</strong> · Exercice <strong>${escHtml(rep.fiscal_year)}</strong> · Statut : <strong>${escHtml(rep.status)}</strong></p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <div class="p-3.5 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">Lignes / Pages traitées</div><div class="font-mono font-bold text-sm mt-1">${rep.line_count ? `${rep.line_count} lignes CSV` : rep.pages ? `${rep.pages} page(s) PDF` : `${rep.sheet_count || 0} onglets XLSX`}</div></div>
+          <div class="p-3.5 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">Nouvelles règles mapping</div><div class="font-mono font-bold text-sm mt-1">${rep.new_mappings_saved || 0} enregistrée(s)</div></div>
+          <div class="p-3.5 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">Pilotes appliqués</div><div class="font-mono font-bold text-sm mt-1">${appliedKeys.length ? appliedKeys.join(', ') : 'Aucun'}</div></div>
+        </div>
+
+        ${snap ? `<div class="p-3 rounded-xl border tint-primary flex flex-wrap items-center justify-between gap-2">
+          <span>Snapshot de sécurité créé automatiquement : <strong>#${snap.id} — ${escHtml(snap.name)}</strong> (${fmtBytes(snap.size_bytes)})</span>
+          <button onclick="appActions.setSubTab('auditTab','backups')" class="font-semibold hover:underline" style="color:var(--primary);">Gérer les sauvegardes →</button>
+        </div>` : ''}
+
+        <div class="flex flex-wrap items-center gap-2 pt-1">
+          <button onclick="appActions.navigate('etats')" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Voir États &amp; Ratios</button>
+          <button onclick="appActions.setSubTab('auditTab','backups')" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] font-semibold hover:border-[var(--primary)]">Voir Sauvegardes</button>
+          <button onclick="appActions.resetImportWizard()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--border)]">Nouvel import</button>
+        </div>
+      </div>`;
+  }
+
+  return `
+    ${renderImportStepper()}
+    ${stepHtml}
+    <div class="flex flex-wrap gap-2 text-xs pt-1">
+      <a href="/api/export/cgnc.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export CGNC (.csv)</a>
+      <a href="/api/export/simpl-tva.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export SIMPL-TVA (.csv)</a>
+      <a href="/api/export/loi6921.csv" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold hover:border-[var(--primary)]">${ICONS.down} Export Loi 69-21 (.csv)</a>
+    </div>
+    <div class="surface-elevated rounded-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+        <span class="font-bold text-[14px]">Coffre Documents &amp; Liasses (${ui.ws.documents.length} fichiers)</span>
+        <span class="font-mono" style="color:var(--muted-foreground);">${ui.ws.tb_count} lignes de balance en base SQLite</span>
+      </div>
+      <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[580px]">
+        <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Fichier</th><th class="py-2.5 px-3 text-left">Type</th><th class="py-2.5 px-2 text-center">Ex.</th><th class="py-2.5 px-3 text-left">Convention / Note</th><th class="py-2.5 px-2 text-center">Taille</th><th class="py-2.5 px-4 text-right">Statut</th></tr></thead>
+        <tbody>${ui.ws.documents.map(f => `<tr><td class="py-2.5 px-4 font-medium">${escHtml(f.filename)}</td><td class="py-2.5 px-3" style="color:var(--muted-foreground);">${escHtml(f.doc_type)}</td><td class="py-2.5 px-2 text-center font-mono">${escHtml(f.fiscal_year)}</td><td class="py-2.5 px-3" style="color:var(--muted-foreground);">${escHtml(f.detected_convention || '—')}</td><td class="py-2.5 px-2 text-center font-mono" style="color:var(--subtle-foreground);">${escHtml(f.file_size)}</td><td class="py-2.5 px-4 text-right"><span class="px-2 py-0.5 rounded-full border font-semibold ${f.status === 'Alerte' || String(f.status).includes('ÉCART') ? 'tint-error' : 'tint-success'}">${escHtml(f.status)}</span></td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+}
+
+function renderBackupsTab() {
+  const snaps = ui.ws.snapshots || [];
+  const isDaf = ui.ws.user?.role === 'DAF';
+  const ro = isReadOnly();
+  return `
+    <div class="surface-elevated rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
+      <div class="space-y-0.5">
+        <h2 class="text-[14px] font-bold">Sauvegardes SQLite &amp; Snapshots à chaud</h2>
+        <p style="color:var(--muted-foreground);">Copies cohérentes WAL-safe (purge auto &gt; 20 snapshots). Un snapshot est créé automatiquement avant chaque import ou réinitialisation.</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <button ${ro ? 'disabled' : ''} onclick="appActions.openCreateSnapshotModal()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.save} Créer un snapshot</button>
+        ${isDaf ? `<a href="/api/backups/download" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] font-semibold">${ICONS.down} Télécharger la base (.db)</a>` : ''}
+        ${isDaf ? `<button onclick="appActions.openResetDemoModal()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border tint-warning font-semibold">${ICONS.refresh} Réinitialiser état démo</button>` : ''}
+      </div>
+    </div>
+
+    <div class="surface-elevated rounded-2xl overflow-hidden">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between text-xs">
+        <span class="font-bold text-[14px]">Historique des Snapshots (${snaps.length}/20)</span>
+        <span style="color:var(--muted-foreground);">Restauration &amp; Reset réservés au profil <strong>DAF</strong></span>
+      </div>
+      ${snaps.length ? `
+      <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[660px]">
+        <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">ID</th><th class="py-2.5 px-3 text-left">Nom</th><th class="py-2.5 px-3 text-left">Motif</th><th class="py-2.5 px-3 text-left">Auteur</th><th class="py-2.5 px-3 text-center">Taille</th><th class="py-2.5 px-3 text-left">Date UTC</th><th class="py-2.5 px-4 text-right">Action</th></tr></thead>
+        <tbody>${snaps.map(s => `<tr>
+          <td class="py-2.5 px-4 font-mono font-semibold">#${s.id}</td>
+          <td class="py-2.5 px-3 font-semibold">${escHtml(s.name)}</td>
+          <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold ${String(s.reason).includes('Auto') ? 'tint-primary' : 'tint-neutral'}">${escHtml(s.reason)}</span></td>
+          <td class="py-2.5 px-3" style="color:var(--muted-foreground);">${escHtml(s.created_by)}</td>
+          <td class="py-2.5 px-3 text-center font-mono">${fmtBytes(s.size_bytes)}</td>
+          <td class="py-2.5 px-3 font-mono whitespace-nowrap" style="color:var(--subtle-foreground);">${escHtml((s.created_at || '').replace('T', ' ').replace('Z', ''))}</td>
+          <td class="py-2.5 px-4 text-right">${isDaf && s.exists
+            ? `<button onclick="appActions.confirmRestoreSnapshot(${s.id}, '${escAttr(s.name)}')" class="px-2.5 h-7 rounded-lg border tint-warning text-[11px] font-semibold hover:opacity-90">Restaurer</button>`
+            : `<span class="text-[11px]" style="color:var(--subtle-foreground);">${s.exists ? 'DAF requis' : 'Fichier absent'}</span>`}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>`
+      : `<div class="p-8 text-center text-xs" style="color:var(--muted-foreground);">Aucun snapshot pour l'instant. Cliquez sur <strong>Créer un snapshot</strong> ou validez un import guidé.</div>`}
+    </div>`;
+}
+
+// -------------------- PILIER 5 : DONNÉES, IMPORT GUIDÉ, SAUVEGARDES & AUDIT --------------------
+function renderAudit() {
+  const snapsCnt = (ui.ws.snapshots || []).length;
+  const tabs = underlineTabs([
+    ['import', 'Import Guidé & Kit Test'],
+    ['mapping', 'Mapping CGNC'],
+    ['controles', `Contrôles (${ui.ws.controls.passed}/${ui.ws.controls.total})`],
+    ['backups', `Sauvegardes${snapsCnt ? ` (${snapsCnt})` : ''}`],
+    ['trail', 'Piste d\'Audit'],
+  ], ui.auditTab, 'auditTab');
+  let body = '';
+  if (ui.auditTab === 'import') {
+    body = renderImportWizard();
   } else if (ui.auditTab === 'mapping') {
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
@@ -1198,7 +1490,7 @@ function renderAudit() {
         </div>
         <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[600px]">
           <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Compte Interne</th><th class="py-2.5 px-3 text-left">Libellé</th><th class="py-2.5 px-3 text-left">CGNC Officiel</th><th class="py-2.5 px-4 text-left">Note d'audit</th></tr></thead>
-          <tbody>${ui.ws.mappings.map(m => `<tr><td class="py-2.5 px-4 font-mono font-semibold" style="color:var(--warning);">${m.internal_code}</td><td class="py-2.5 px-3">${m.label}</td><td class="py-2.5 px-3 font-mono font-semibold" style="color:var(--success);">${m.official_cgnc}</td><td class="py-2.5 px-4" style="color:var(--muted-foreground);">${m.audit_note}</td></tr>`).join('')}</tbody>
+          <tbody>${ui.ws.mappings.map(m => `<tr><td class="py-2.5 px-4 font-mono font-semibold" style="color:var(--warning);">${escHtml(m.internal_code)}</td><td class="py-2.5 px-3">${escHtml(m.label)}</td><td class="py-2.5 px-3 font-mono font-semibold" style="color:var(--success);">${escHtml(m.official_cgnc)}</td><td class="py-2.5 px-4" style="color:var(--muted-foreground);">${escHtml(m.audit_note)}</td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   } else if (ui.auditTab === 'controles') {
@@ -1214,32 +1506,59 @@ function renderAudit() {
           <tbody>${items.map(r => `<tr><td class="py-2.5 px-4 font-mono" style="color:var(--subtle-foreground);">${r.module}</td><td class="py-2.5 px-3 font-medium">${r.controle}</td><td class="py-2.5 px-2 text-right font-mono tabular">${r.reel}</td><td class="py-2.5 px-2 text-right font-mono tabular">${r.attendu}</td><td class="py-2.5 px-2 text-right font-mono tabular">${r.ecart}</td><td class="py-2.5 px-2 text-center">${r.criticite}</td><td class="py-2.5 px-4 text-right"><span class="px-2 py-0.5 rounded-full border font-semibold ${r.statut === 'OK' || r.statut === 'Prêt' ? 'tint-success' : 'tint-warning'}">${r.statut}</span></td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
+  } else if (ui.auditTab === 'backups') {
+    body = renderBackupsTab();
   } else {
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
         <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Piste d'Audit Immuable (40 dernières actions SQLite)</div>
         <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[640px]">
           <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Horodatage UTC</th><th class="py-2.5 px-3 text-left">Utilisateur</th><th class="py-2.5 px-2 text-center">Rôle</th><th class="py-2.5 px-3 text-left">Action</th><th class="py-2.5 px-4 text-left">Détails</th></tr></thead>
-          <tbody>${ui.ws.audit_logs.map(a => `<tr><td class="py-2.5 px-4 font-mono whitespace-nowrap" style="color:var(--subtle-foreground);">${a.timestamp.replace('T', ' ').replace('Z', '')}</td><td class="py-2.5 px-3 font-semibold whitespace-nowrap">${a.user_name}</td><td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded border tint-primary font-mono">${a.user_role}</span></td><td class="py-2.5 px-3 font-mono font-semibold">${a.action}</td><td class="py-2.5 px-4 font-mono truncate max-w-[340px]" style="color:var(--muted-foreground);">${a.details_json}</td></tr>`).join('')}</tbody>
+          <tbody>${ui.ws.audit_logs.map(a => `<tr><td class="py-2.5 px-4 font-mono whitespace-nowrap" style="color:var(--subtle-foreground);">${a.timestamp.replace('T', ' ').replace('Z', '')}</td><td class="py-2.5 px-3 font-semibold whitespace-nowrap">${escHtml(a.user_name)}</td><td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded border tint-primary font-mono">${a.user_role}</span></td><td class="py-2.5 px-3 font-mono font-semibold">${a.action}</td><td class="py-2.5 px-4 font-mono truncate max-w-[340px]" style="color:var(--muted-foreground);">${escHtml(a.details_json)}</td></tr>`).join('')}</tbody>
         </table></div>
       </div>`;
   }
-  return `<div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Données, Import Réel &amp; Audit</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Import CSV / XLSX / PDF persisté en SQLite, exports DGI, Mapping CGNC et Piste d'Audit</p></div>${tabs}${body}`;
+  return `<div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Données, Import Guidé &amp; Audit</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Assistant d'import 3 étapes avec Kit Test CGNC Maroc, sauvegardes SQLite WAL-safe et piste d'audit</p></div>${tabs}${body}`;
+}
+
+function showLoginScreen(errMsg = '') {
+  document.getElementById('loginScreen')?.classList.remove('hidden');
+  document.getElementById('app')?.classList.add('hidden');
+  document.getElementById('mobileBottomNav')?.classList.add('hidden');
+  const box = document.getElementById('loginErrorBox');
+  if (box) {
+    if (errMsg) { box.textContent = errMsg; box.classList.remove('hidden'); }
+    else { box.textContent = ''; box.classList.add('hidden'); }
+  }
+  hydrateStaticIcons();
+}
+
+function showAppShell() {
+  document.getElementById('loginScreen')?.classList.add('hidden');
+  document.getElementById('app')?.classList.remove('hidden');
+  document.getElementById('mobileBottomNav')?.classList.remove('hidden');
 }
 
 function renderMain() {
   if (!ui.ws) return;
   window.chartTip?.reset();
+  const pwBanner = ui.ws.user?.must_change_password
+    ? `<div class="p-3.5 rounded-xl border tint-warning flex flex-wrap items-center justify-between gap-2 text-xs">
+         <div class="flex items-center gap-2 font-medium">${ICONS.lock}<span><strong>Sécurité :</strong> vous utilisez un mot de passe temporaire. Veuillez le personnaliser dès maintenant.</span></div>
+         <button onclick="appActions.openRoleModal()" class="px-3 h-8 rounded-lg font-semibold whitespace-nowrap" style="background:var(--warning);color:#fff;">Changer le mot de passe</button>
+       </div>`
+    : '';
   const html = ui.fullPilotes
     ? renderFullPilotes()
     : ({ jour: renderJour, etats: renderEtats, treso: renderTreso, postes: renderPostes, audit: renderAudit }[ui.activePillar] || renderEtats)();
-  document.getElementById('mainCanvas').innerHTML = html;
+  document.getElementById('mainCanvas').innerHTML = pwBanner + html;
   if (ui.pilotesOpen) renderPilotesImpact();
   if (ui.ratioDetailKey) renderRatioDetailDrawerContent(ui, fmtMoney, fmtPct, escAttr);
 }
 
 function renderAll() {
   if (!ui.ws) return;
+  showAppShell();
   renderNav();
   updateControlsUI();
   updatePilotesPaneUI();
@@ -1252,8 +1571,16 @@ async function applyWorkspace(promise, toastMsg = '') {
     ui.ws = await promise;
     renderAll();
     if (toastMsg) showToast(toastMsg);
+    return true;
   } catch (err) {
+    if (err.status === 401) {
+      api.setToken('');
+      ui.ws = null;
+      showLoginScreen();
+      return false;
+    }
     showToast(err.message || 'Erreur serveur', true);
+    return false;
   }
 }
 
@@ -1402,20 +1729,94 @@ window.appActions = {
     const mad = ui.unit === 'MDH' ? n * 1e6 : ui.unit === 'kMAD' ? n * 1e3 : n;
     applyWorkspace(api.upsertRecu(mod, idx, Math.round(mad)), 'Zone Reçu enregistrée');
   },
-  async handleFileUpload(input) {
+  setImportYear(y) { ui.importYear = String(y); },
+  resetImportWizard() {
+    ui.importStep = 1;
+    ui.importPreview = null;
+    ui.importDraftMappings = {};
+    ui.importApplyPilotes = true;
+    ui.importAllowUnbalanced = false;
+    ui.importCommitResult = null;
+    renderMain();
+  },
+  updateDraftMapping(rawCode, targetCode) {
+    ui.importDraftMappings[rawCode] = String(targetCode || '').trim();
+  },
+  toggleImportApplyPilotes(checked) { ui.importApplyPilotes = !!checked; },
+  toggleImportAllowUnbalanced(checked) {
+    ui.importAllowUnbalanced = !!checked;
+    renderMain();
+  },
+  async previewUploadedFile(input) {
     const file = input.files?.[0];
     if (!file) return;
     try {
-      const ws = await api.uploadFile(file, String(ui.selectedYear), true);
-      ui.lastImportReport = ws.import_report;
-      ui.ws = ws;
-      renderAll();
-      showToast(`Fichier importé : ${file.name}`);
+      const pv = await api.previewImport({ file, fiscalYear: ui.importYear });
+      ui.importPreview = pv;
+      ui.importDraftMappings = {};
+      (pv.parsed?.unmapped_accounts || []).forEach(u => {
+        ui.importDraftMappings[u.raw_account] = u.suggested_cgnc || '';
+      });
+      ui.importAllowUnbalanced = false;
+      ui.importApplyPilotes = true;
+      ui.importStep = 2;
+      renderMain();
+      showToast(`Fichier analysé : ${pv.filename}`);
     } catch (err) {
       showToast(err.message, true);
     } finally {
       input.value = '';
     }
+  },
+  async previewTestKit(kitId) {
+    try {
+      const pv = await api.previewImport({ testKitId, fiscalYear: ui.importYear });
+      ui.importPreview = pv;
+      ui.importDraftMappings = {};
+      (pv.parsed?.unmapped_accounts || []).forEach(u => {
+        ui.importDraftMappings[u.raw_account] = u.suggested_cgnc || '';
+      });
+      ui.importAllowUnbalanced = false;
+      ui.importApplyPilotes = true;
+      ui.importStep = 2;
+      renderMain();
+      showToast(`Kit Test chargé : ${pv.filename}`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  async commitStagedImport() {
+    if (!ui.importPreview) return;
+    const unmapped = ui.importPreview.parsed?.unmapped_accounts || [];
+    const newMappings = unmapped
+      .map(u => ({
+        internal_code: u.raw_account,
+        label: u.label,
+        official_cgnc: (ui.importDraftMappings[u.raw_account] ?? u.suggested_cgnc ?? '').trim(),
+        audit_note: u.reason || 'Validé via assistant d\'import',
+      }))
+      .filter(m => m.official_cgnc);
+    try {
+      const ws = await api.commitImport({
+        preview_id: ui.importPreview.preview_id,
+        fiscal_year: ui.importPreview.fiscal_year,
+        apply_pilotes: ui.importApplyPilotes,
+        new_mappings: newMappings,
+        allow_unbalanced: ui.importAllowUnbalanced,
+      });
+      ui.lastImportReport = ws.import_report;
+      ui.importCommitResult = { report: ws.import_report, snapshot: ws.auto_snapshot || null };
+      ui.importPreview = null;
+      ui.importStep = 3;
+      ui.ws = ws;
+      renderAll();
+      showToast(`Import validé : ${ws.import_report?.filename || 'OK'}`);
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  async handleFileUpload(input) {
+    return this.previewUploadedFile(input);
   },
   async syncExcel() {
     try {
@@ -1428,9 +1829,55 @@ window.appActions = {
       showToast(err.message, true);
     }
   },
+  // Sauvegardes SQLite & Snapshots
+  openCreateSnapshotModal() {
+    this.openModal('Créer un snapshot SQLite à chaud', `
+      <form onsubmit="appActions.submitCreateSnapshot(event)" class="space-y-3">
+        <label class="block"><span class="font-semibold">Nom du snapshot</span><input id="snapNameInp" required placeholder="Ex : Avant clôture Mai 2026" class="mt-1 w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
+        <label class="block"><span class="font-semibold">Motif</span><input id="snapReasonInp" value="Manuel" class="mt-1 w-full rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3 py-2 text-xs" /></label>
+        <button type="submit" class="w-full py-2 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Créer la sauvegarde cohérente</button>
+      </form>`);
+  },
+  async submitCreateSnapshot(e) {
+    e.preventDefault();
+    const name = document.getElementById('snapNameInp').value.trim();
+    const reason = document.getElementById('snapReasonInp').value.trim() || 'Manuel';
+    this.closeModal();
+    await applyWorkspace(api.createSnapshot(name, reason), `Snapshot « ${name} » créé`);
+  },
+  confirmRestoreSnapshot(id, name) {
+    this.openModal('Confirmer la restauration SQLite', `
+      <p class="leading-relaxed" style="color:var(--muted-foreground);">Vous êtes sur le point de restaurer le snapshot <strong style="color:var(--foreground);">#${id} — ${escHtml(name)}</strong>.</p>
+      <p class="text-[11px] p-2.5 rounded-lg border tint-primary">Votre session active, votre mot de passe et l'historique des snapshots seront conservés.</p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+        <button onclick="appActions.executeRestoreSnapshot(${id})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:#fff;">Confirmer la restauration</button>
+      </div>`);
+  },
+  async executeRestoreSnapshot(id) {
+    this.closeModal();
+    await applyWorkspace(api.restoreSnapshot(id), `Snapshot #${id} restauré avec succès`);
+  },
+  openResetDemoModal() {
+    this.openModal('Réinitialiser les données métier démo', `
+      <p class="leading-relaxed" style="color:var(--muted-foreground);">Un snapshot de sécurité sera créé automatiquement avant de réinitialiser les scénarios, documents, balances, tâches et reçus aux valeurs d'origine <strong>Menara Préfa Global</strong>.</p>
+      <p class="text-[11px] p-2.5 rounded-lg border tint-success">Les comptes utilisateurs, mots de passe, sessions et sauvegardes sont <strong>conservés</strong>.</p>
+      <div class="flex justify-end gap-2 pt-1">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+        <button onclick="appActions.executeResetDemo()" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:#fff;">Réinitialiser (snapshot auto)</button>
+      </div>`);
+  },
+  async executeResetDemo() {
+    this.closeModal();
+    ui.importStep = 1;
+    ui.importPreview = null;
+    ui.importCommitResult = null;
+    await applyWorkspace(api.resetDemo(), 'Données démo réinitialisées (snapshot auto créé)');
+  },
 
   // Command Palette ⌘K unifiée
   openCmdK() {
+    if (!ui.ws) return;
     document.getElementById('cmdkBackdrop').classList.remove('hidden');
     document.getElementById('cmdkInput').value = '';
     this.renderCmdK();
@@ -1500,10 +1947,149 @@ window.appActions = {
     document.getElementById('modalBackdrop').classList.remove('hidden');
   },
   closeModal() { document.getElementById('modalBackdrop').classList.add('hidden'); },
+  toggleLoginPw() {
+    ui.loginPwVisible = !ui.loginPwVisible;
+    const inp = document.getElementById('loginPassword');
+    const btn = document.getElementById('loginPwToggleBtn');
+    if (inp) inp.type = ui.loginPwVisible ? 'text' : 'password';
+    if (btn) btn.textContent = ui.loginPwVisible ? 'Masquer' : 'Afficher';
+  },
+  async submitLogin(e) {
+    e.preventDefault();
+    const email = (document.getElementById('loginEmail')?.value || '').trim();
+    const password = document.getElementById('loginPassword')?.value || '';
+    const errBox = document.getElementById('loginErrorBox');
+    const submitBtn = document.getElementById('loginSubmitBtn');
+    if (errBox) { errBox.classList.add('hidden'); errBox.textContent = ''; }
+    if (submitBtn) { submitBtn.disabled = true; submitBtn.textContent = 'Connexion…'; }
+    try {
+      const res = await api.login(email, password);
+      api.setToken(res.token);
+      if (document.getElementById('loginPassword')) document.getElementById('loginPassword').value = '';
+      await applyWorkspace(api.getWorkspace(ui.stressId), `Bienvenue, ${res.user.full_name}`);
+    } catch (err) {
+      if (errBox) { errBox.textContent = err.message || 'Identifiants invalides.'; errBox.classList.remove('hidden'); }
+    } finally {
+      if (submitBtn) { submitBtn.disabled = false; submitBtn.innerHTML = '<span>Se connecter au Cockpit</span>'; }
+    }
+  },
+  async logout() {
+    try { await api.logout(); } catch (_) {}
+    api.setToken('');
+    ui.ws = null;
+    ui.pilotesOpen = false;
+    this.closeModal();
+    this.closeCmdK();
+    this.closeAudit();
+    this.closeCopilot();
+    this.closeRatioDetail();
+    showLoginScreen();
+    showToast('Session clôturée');
+  },
   openRoleModal() {
-    this.openModal('Profil & Rôle RBAC (Sécurité)', `
-      <p style="color:var(--muted-foreground);">Sélectionnez un rôle pour tester les permissions serveur (le rôle <strong>LECTURE / CAC</strong> bloque toute écriture avec HTTP 403).</p>
-      <div class="space-y-2">${ui.ws.users.map(u => `<button onclick="appActions.switchRole('${u.email}')" class="w-full p-2.5 rounded-xl border flex items-center justify-between text-left ${u.email === ui.ws.user.email ? 'tint-primary font-semibold' : 'border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)]'}"><div><div>${u.full_name}</div><div class="font-mono" style="color:var(--muted-foreground);">${u.email}</div></div><span class="px-2 py-0.5 rounded border font-mono">${u.role}</span></button>`).join('')}</div>`);
+    const u = ui.ws.user;
+    const isDaf = u.role === 'DAF';
+    const pwAlert = u.must_change_password
+      ? `<div class="p-2.5 rounded-xl border tint-warning font-medium text-[11px]">Mot de passe temporaire actif : définissez un mot de passe personnel (min. 8 caractères).</div>`
+      : '';
+    this.openModal('Profil, Mot de passe & Équipe', `
+      <div class="space-y-4">
+        <div class="p-3 rounded-xl surface-subtle flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2.5 min-w-0">
+            <div class="w-9 h-9 rounded-full flex items-center justify-center font-bold text-xs tint-primary shrink-0">${initialsOf(u.full_name)}</div>
+            <div class="min-w-0">
+              <div class="font-bold truncate">${escHtml(u.full_name)}</div>
+              <div class="font-mono text-[11px] truncate" style="color:var(--muted-foreground);">${escHtml(u.email)}</div>
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="px-2 py-0.5 rounded border tint-primary font-mono font-semibold">${u.role}</span>
+            <button onclick="appActions.logout()" class="px-2.5 h-7 rounded-lg border tint-error text-[11px] font-semibold">Déconnexion</button>
+          </div>
+        </div>
+
+        ${pwAlert}
+        <form onsubmit="appActions.submitChangePassword(event)" class="space-y-2 pt-1 border-t border-[var(--card-border)]">
+          <div class="font-bold">Changer mon mot de passe</div>
+          <input id="pwCur" type="password" required placeholder="Mot de passe actuel" class="w-full h-9 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3 text-xs" />
+          <div class="grid grid-cols-2 gap-2">
+            <input id="pwNew" type="password" required minlength="8" placeholder="Nouveau (min. 8 car.)" class="h-9 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3 text-xs" />
+            <input id="pwConf" type="password" required minlength="8" placeholder="Confirmer" class="h-9 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-3 text-xs" />
+          </div>
+          <div id="pwErrBox" class="hidden text-[11px] font-medium" style="color:var(--error);"></div>
+          <button type="submit" class="w-full h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Mettre à jour le mot de passe</button>
+        </form>
+
+        ${isDaf ? `
+        <div class="space-y-2.5 pt-2 border-t border-[var(--card-border)]">
+          <div class="font-bold">Équipe &amp; Prévisualisation RBAC (DAF)</div>
+          <div class="space-y-1.5 max-h-40 overflow-y-auto">${ui.ws.users.map(mem => `<div class="p-2 rounded-xl border flex items-center justify-between gap-2 ${mem.email === u.email ? 'tint-primary font-semibold' : 'border-[var(--card-border)] bg-[var(--card-subtle)]'}">
+            <div class="min-w-0">
+              <div class="truncate">${escHtml(mem.full_name)}</div>
+              <div class="font-mono text-[10px] truncate" style="color:var(--muted-foreground);">${escHtml(mem.email)}</div>
+            </div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <span class="px-1.5 py-0.5 rounded border font-mono text-[10px]">${mem.role}</span>
+              ${mem.email !== u.email ? `<button onclick="appActions.switchRole('${escAttr(mem.email)}')" class="px-2 h-6 rounded-md border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-[10px] font-semibold">Prévisualiser</button>` : ''}
+            </div>
+          </div>`).join('')}</div>
+
+          <form onsubmit="appActions.submitCreateUser(event)" class="space-y-2 pt-2 border-t border-[var(--card-border)]">
+            <div class="font-semibold text-[11px]" style="color:var(--muted-foreground);">Ajouter un membre</div>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="nuName" required placeholder="Nom complet" class="h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 text-xs" />
+              <select id="nuRole" class="h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2 text-xs">
+                <option value="TRESORIER">TRESORIER</option>
+                <option value="COMPTABLE">COMPTABLE</option>
+                <option value="LECTURE">LECTURE (CAC)</option>
+                <option value="DAF">DAF</option>
+              </select>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <input id="nuEmail" type="email" required placeholder="email@domaine.ma" class="h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 text-xs" />
+              <input id="nuPass" type="password" required minlength="8" placeholder="Mot de passe init." class="h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 text-xs" />
+            </div>
+            <button type="submit" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] font-semibold">+ Créer le compte</button>
+          </form>
+        </div>` : ''}
+      </div>`);
+  },
+  async submitChangePassword(e) {
+    e.preventDefault();
+    const cur = document.getElementById('pwCur').value;
+    const nxt = document.getElementById('pwNew').value;
+    const conf = document.getElementById('pwConf').value;
+    const errBox = document.getElementById('pwErrBox');
+    if (nxt !== conf) {
+      if (errBox) { errBox.textContent = 'Les deux nouveaux mots de passe ne correspondent pas.'; errBox.classList.remove('hidden'); }
+      return;
+    }
+    try {
+      const res = await api.changePassword(cur, nxt);
+      if (ui.ws && res.user) ui.ws.user = res.user;
+      this.closeModal();
+      renderAll();
+      showToast('Mot de passe mis à jour avec succès');
+    } catch (err) {
+      if (errBox) { errBox.textContent = err.message; errBox.classList.remove('hidden'); }
+    }
+  },
+  async submitCreateUser(e) {
+    e.preventDefault();
+    const payload = {
+      full_name: document.getElementById('nuName').value.trim(),
+      role: document.getElementById('nuRole').value,
+      email: document.getElementById('nuEmail').value.trim(),
+      password: document.getElementById('nuPass').value,
+    };
+    try {
+      const res = await api.createUser(payload);
+      if (ui.ws && res.users) ui.ws.users = res.users;
+      showToast(`Compte créé : ${payload.email}`);
+      this.openRoleModal();
+    } catch (err) {
+      showToast(err.message, true);
+    }
   },
   async switchRole(email) {
     try {

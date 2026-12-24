@@ -4,8 +4,10 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import secrets
 import sqlite3
+import tempfile
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -29,6 +31,10 @@ UPLOADS_DIR = BASE_DIR / "data" / "uploads"
 
 def get_db_path() -> Path:
     return Path(os.environ.get("MENARA_DB_PATH", str(DEFAULT_DB_PATH)))
+
+
+def get_snapshots_dir() -> Path:
+    return get_db_path().parent / "snapshots"
 
 
 def now_iso() -> str:
@@ -70,6 +76,7 @@ def get_conn() -> Iterator[sqlite3.Connection]:
 def init_db() -> None:
     """Crée les tables et initialise les données de référence Menara Préfa Global si vide."""
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    get_snapshots_dir().mkdir(parents=True, exist_ok=True)
     with get_conn() as conn:
         conn.executescript(
             """
@@ -79,6 +86,7 @@ def init_db() -> None:
                 full_name TEXT NOT NULL,
                 role TEXT NOT NULL CHECK(role IN ('DAF','TRESORIER','COMPTABLE','LECTURE')),
                 password_hash TEXT NOT NULL,
+                must_change_password INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL
             );
 
@@ -217,22 +225,80 @@ def init_db() -> None:
                 closed_at TEXT,
                 UNIQUE(year, month_index)
             );
+
+            CREATE TABLE IF NOT EXISTS db_snapshots (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                reason TEXT NOT NULL DEFAULT 'Manuel',
+                file_path TEXT NOT NULL,
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            );
             """
         )
+        _ensure_schema_migrations(conn)
         _seed_if_empty(conn)
+
+
+def _ensure_schema_migrations(conn: sqlite3.Connection) -> None:
+    """Migrations idempotentes pour les bases SQLite déjà déployées."""
+    cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
+    if "must_change_password" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN must_change_password INTEGER NOT NULL DEFAULT 0")
+
+    conn.execute(
+        """CREATE TABLE IF NOT EXISTS db_snapshots (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            reason TEXT NOT NULL DEFAULT 'Manuel',
+            file_path TEXT NOT NULL,
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL
+        )"""
+    )
+
+    # Migration de l'ancien compte DAF démo vers elhassani.tariq@gmail.com
+    new_daf = conn.execute(
+        "SELECT id FROM users WHERE lower(email) = 'elhassani.tariq@gmail.com'"
+    ).fetchone()
+    if not new_daf:
+        old_daf = conn.execute(
+            "SELECT id FROM users WHERE lower(email) = 'daf@menaraprefa.ma'"
+        ).fetchone()
+        if old_daf:
+            conn.execute(
+                """UPDATE users
+                   SET email = 'elhassani.tariq@gmail.com',
+                       full_name = 'Tariq El Hassani',
+                       password_hash = ?,
+                       must_change_password = 1
+                   WHERE id = ?""",
+                (hash_password("Menara2026!"), old_daf["id"]),
+            )
+            conn.execute("DELETE FROM sessions WHERE user_id = ?", (old_daf["id"],))
+        else:
+            existing_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            if existing_users > 0:
+                conn.execute(
+                    """INSERT INTO users(email, full_name, role, password_hash, must_change_password, created_at)
+                       VALUES ('elhassani.tariq@gmail.com', 'Tariq El Hassani', 'DAF', ?, 1, ?)""",
+                    (hash_password("Menara2026!"), now_iso()),
+                )
 
 
 def _seed_if_empty(conn: sqlite3.Connection) -> None:
     ts = now_iso()
     if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         users = [
-            ("daf@menaraprefa.ma", "M. Tazi", "DAF", hash_password("menara2026"), ts),
-            ("tresorerie@menaraprefa.ma", "S. Benali", "TRESORIER", hash_password("menara2026"), ts),
-            ("compta@menaraprefa.ma", "H. Berrada", "COMPTABLE", hash_password("menara2026"), ts),
-            ("cac@audit-maroc.ma", "Cabinet CAC", "LECTURE", hash_password("menara2026"), ts),
+            ("elhassani.tariq@gmail.com", "Tariq El Hassani", "DAF", hash_password("Menara2026!"), 1, ts),
+            ("tresorerie@menaraprefa.ma", "S. Benali", "TRESORIER", hash_password("Menara2026!"), 0, ts),
+            ("compta@menaraprefa.ma", "H. Berrada", "COMPTABLE", hash_password("Menara2026!"), 0, ts),
+            ("cac@audit-maroc.ma", "Cabinet CAC", "LECTURE", hash_password("Menara2026!"), 0, ts),
         ]
         conn.executemany(
-            "INSERT INTO users(email, full_name, role, password_hash, created_at) VALUES (?,?,?,?,?)",
+            "INSERT INTO users(email, full_name, role, password_hash, must_change_password, created_at) VALUES (?,?,?,?,?,?)",
             users,
         )
 
@@ -413,18 +479,278 @@ def create_session(conn: sqlite3.Connection, user_id: int) -> str:
     return token
 
 
+def delete_session(conn: sqlite3.Connection, token: str | None) -> None:
+    if token:
+        conn.execute("DELETE FROM sessions WHERE token = ?", (token,))
+
+
+def update_user_password(conn: sqlite3.Connection, user_id: int, new_password: str, must_change: int = 0) -> None:
+    conn.execute(
+        "UPDATE users SET password_hash = ?, must_change_password = ? WHERE id = ?",
+        (hash_password(new_password), int(must_change), user_id),
+    )
+
+
 def get_user_by_token(conn: sqlite3.Connection, token: str | None) -> dict[str, Any] | None:
     if not token:
         return None
     row = conn.execute(
-        """SELECT u.id, u.email, u.full_name, u.role
+        """SELECT u.id, u.email, u.full_name, u.role, u.must_change_password
            FROM sessions s JOIN users u ON u.id = s.user_id
            WHERE s.token = ? AND s.expires_at > ?""",
         (token, now_iso()),
     ).fetchone()
-    return dict(row) if row else None
+    if not row:
+        return None
+    data = dict(row)
+    data["must_change_password"] = bool(data.get("must_change_password"))
+    return data
 
 
 def get_default_daf_user(conn: sqlite3.Connection) -> dict[str, Any]:
-    row = conn.execute("SELECT id, email, full_name, role FROM users WHERE role = 'DAF' ORDER BY id LIMIT 1").fetchone()
-    return dict(row)
+    row = conn.execute(
+        "SELECT id, email, full_name, role, must_change_password FROM users WHERE role = 'DAF' ORDER BY id LIMIT 1"
+    ).fetchone()
+    data = dict(row)
+    data["must_change_password"] = bool(data.get("must_change_password"))
+    return data
+
+
+# ---------------------------------------------------------------------------
+# Snapshots, Sauvegardes SQLite WAL-safe & Réinitialisation Démo
+# ---------------------------------------------------------------------------
+def _slugify(value: str) -> str:
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", value.strip().lower()).strip("_")
+    return (s[:40] or "snapshot")
+
+
+def list_db_snapshots(conn: sqlite3.Connection) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        "SELECT id, name, reason, file_path, size_bytes, created_by, created_at FROM db_snapshots ORDER BY id DESC"
+    ).fetchall()
+    result: list[dict[str, Any]] = []
+    for r in rows:
+        item = dict(r)
+        item["exists"] = Path(item["file_path"]).exists()
+        result.append(item)
+    return result
+
+
+def create_db_snapshot(name: str, reason: str = "Manuel", created_by: str = "Système") -> dict[str, Any]:
+    """Crée un snapshot SQLite cohérent à chaud via sqlite3.Connection.backup() (purge > 20)."""
+    db_path = get_db_path()
+    snap_dir = get_snapshots_dir()
+    snap_dir.mkdir(parents=True, exist_ok=True)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    rand = secrets.token_hex(3)
+    filename = f"{stamp}_{rand}_{_slugify(name)}.db"
+    snap_path = snap_dir / filename
+
+    src_conn = sqlite3.connect(str(db_path), timeout=15.0)
+    dst_conn = sqlite3.connect(str(snap_path), timeout=15.0)
+    try:
+        src_conn.backup(dst_conn)
+    finally:
+        dst_conn.close()
+        src_conn.close()
+
+    size_bytes = snap_path.stat().st_size if snap_path.exists() else 0
+    ts = now_iso()
+
+    with get_conn() as conn:
+        cur = conn.execute(
+            """INSERT INTO db_snapshots(name, reason, file_path, size_bytes, created_by, created_at)
+               VALUES (?,?,?,?,?,?)""",
+            (name.strip() or "Snapshot SQLite", reason.strip() or "Manuel", str(snap_path), size_bytes, created_by, ts),
+        )
+        snap_id = cur.lastrowid
+
+        # Purge automatique au-delà de 20 snapshots
+        old_rows = conn.execute(
+            "SELECT id, file_path FROM db_snapshots ORDER BY id DESC LIMIT -1 OFFSET 20"
+        ).fetchall()
+        for old in old_rows:
+            try:
+                p = Path(old["file_path"])
+                if p.exists():
+                    p.unlink()
+            except OSError:
+                pass
+            conn.execute("DELETE FROM db_snapshots WHERE id = ?", (old["id"],))
+
+        return {
+            "id": snap_id,
+            "name": name.strip() or "Snapshot SQLite",
+            "reason": reason.strip() or "Manuel",
+            "file_path": str(snap_path),
+            "size_bytes": size_bytes,
+            "created_by": created_by,
+            "created_at": ts,
+            "exists": True,
+        }
+
+
+def export_db_snapshot_bytes() -> bytes:
+    """Exporte une copie SQLite cohérente WAL-safe en mémoire."""
+    db_path = get_db_path()
+    fd, tmp_name = tempfile.mkstemp(suffix=".db", prefix="menara_backup_")
+    os.close(fd)
+    tmp_path = Path(tmp_name)
+    try:
+        src = sqlite3.connect(str(db_path), timeout=15.0)
+        dst = sqlite3.connect(str(tmp_path), timeout=15.0)
+        try:
+            src.backup(dst)
+        finally:
+            dst.close()
+            src.close()
+        return tmp_path.read_bytes()
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[str, Any]) -> dict[str, Any]:
+    """Restaure un snapshot SQLite en préservant db_snapshots, la session active et le mot de passe courant."""
+    with get_conn() as conn:
+        snap_row = conn.execute("SELECT * FROM db_snapshots WHERE id = ?", (snapshot_id,)).fetchone()
+        if not snap_row:
+            raise ValueError("Snapshot introuvable.")
+        snap_info = dict(snap_row)
+        snap_path = Path(snap_info["file_path"])
+        if not snap_path.exists():
+            raise ValueError("Fichier snapshot absent sur le disque.")
+
+        saved_snapshots = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, name, reason, file_path, size_bytes, created_by, created_at FROM db_snapshots ORDER BY id ASC"
+            ).fetchall()
+        ]
+        saved_user = dict(
+            conn.execute(
+                "SELECT id, email, full_name, role, password_hash, must_change_password, created_at FROM users WHERE id = ?",
+                (user["id"],),
+            ).fetchone()
+        )
+        saved_session = None
+        if current_token:
+            s_row = conn.execute(
+                "SELECT token, user_id, expires_at FROM sessions WHERE token = ?",
+                (current_token,),
+            ).fetchone()
+            if s_row:
+                saved_session = dict(s_row)
+
+    # Restauration à chaud WAL-safe
+    db_path = get_db_path()
+    src = sqlite3.connect(str(snap_path), timeout=15.0)
+    dst = sqlite3.connect(str(db_path), timeout=15.0)
+    try:
+        src.backup(dst)
+    finally:
+        dst.close()
+        src.close()
+
+    with get_conn() as conn:
+        _ensure_schema_migrations(conn)
+
+        # Restaurer l'historique complet des snapshots
+        conn.execute("DELETE FROM db_snapshots")
+        conn.executemany(
+            """INSERT INTO db_snapshots(id, name, reason, file_path, size_bytes, created_by, created_at)
+               VALUES (?,?,?,?,?,?,?)""",
+            [
+                (s["id"], s["name"], s["reason"], s["file_path"], s["size_bytes"], s["created_by"], s["created_at"])
+                for s in saved_snapshots
+            ],
+        )
+
+        # Préserver le mot de passe et le statut must_change_password de l'utilisateur courant
+        existing_u = conn.execute(
+            "SELECT id FROM users WHERE lower(email) = lower(?)",
+            (saved_user["email"],),
+        ).fetchone()
+        if existing_u:
+            target_uid = existing_u["id"]
+            conn.execute(
+                """UPDATE users
+                   SET full_name = ?, role = ?, password_hash = ?, must_change_password = ?
+                   WHERE id = ?""",
+                (
+                    saved_user["full_name"],
+                    saved_user["role"],
+                    saved_user["password_hash"],
+                    saved_user["must_change_password"],
+                    target_uid,
+                ),
+            )
+        else:
+            cur_u = conn.execute(
+                """INSERT INTO users(email, full_name, role, password_hash, must_change_password, created_at)
+                   VALUES (?,?,?,?,?,?)""",
+                (
+                    saved_user["email"],
+                    saved_user["full_name"],
+                    saved_user["role"],
+                    saved_user["password_hash"],
+                    saved_user["must_change_password"],
+                    saved_user["created_at"],
+                ),
+            )
+            target_uid = cur_u.lastrowid
+
+        # Préserver la session active
+        if saved_session:
+            conn.execute(
+                """INSERT INTO sessions(token, user_id, expires_at) VALUES (?,?,?)
+                   ON CONFLICT(token) DO UPDATE SET user_id=excluded.user_id, expires_at=excluded.expires_at""",
+                (saved_session["token"], target_uid, saved_session["expires_at"]),
+            )
+
+        log_audit(
+            conn,
+            user,
+            "RESTORE_SNAPSHOT",
+            "BACKUP",
+            {"snapshot_id": snapshot_id, "name": snap_info["name"]},
+        )
+
+    return snap_info
+
+
+def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict[str, Any]:
+    """Crée un snapshot auto puis réinitialise uniquement les tables métier (users, sessions, db_snapshots conservés)."""
+    auto_snap = create_db_snapshot(
+        name="Avant réinitialisation démo",
+        reason="Auto (Reset démo)",
+        created_by=user["full_name"],
+    )
+    business_tables = (
+        "trial_balance_lines",
+        "documents",
+        "account_mappings",
+        "ras_vendors",
+        "recu_entries",
+        "org_tasks",
+        "week_schedule",
+        "daily_cash",
+        "scenarios",
+        "monthly_closes",
+        "audit_logs",
+    )
+    with get_conn() as conn:
+        for tbl in business_tables:
+            conn.execute(f"DELETE FROM {tbl}")
+        _seed_if_empty(conn)
+        log_audit(
+            conn,
+            user,
+            "RESET_DEMO_DATA",
+            "BACKUP",
+            {"auto_snapshot_id": auto_snap["id"], "auto_snapshot_name": auto_snap["name"]},
+        )
+    return auto_snap
+

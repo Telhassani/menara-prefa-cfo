@@ -2,7 +2,7 @@
  * Module Ratios par Catégorie (10/10 symétrique), Studio Comparateur & Tiroir d'Interprétation DAF
  * Menara Préfa Global — CGNC v2 · UI v2
  */
-import { niceTicks } from './charts.js?v=2';
+import { niceTicks } from './charts.js?v=3';
 
 export const YEARS = [2024, 2025, 2026, 2027, 2028];
 export const RATIO_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];

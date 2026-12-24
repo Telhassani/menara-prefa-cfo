@@ -3,24 +3,32 @@ from __future__ import annotations
 
 import json
 import re
+import secrets
 from pathlib import Path
 from typing import Any
 
-from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, UploadFile
-from fastapi.responses import HTMLResponse, PlainTextResponse, Response
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Query, Request, Response, UploadFile
+from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.copilot import answer_copilot
 from backend.db import (
     UPLOADS_DIR,
+    create_db_snapshot,
     create_session,
+    delete_session,
+    export_db_snapshot_bytes,
     get_conn,
-    get_default_daf_user,
     get_user_by_token,
+    hash_password,
     init_db,
+    list_db_snapshots,
     log_audit,
     now_iso,
+    reset_to_demo_state,
+    restore_db_snapshot,
+    update_user_password,
     verify_password,
 )
 from backend.engine import (
@@ -39,32 +47,68 @@ from backend.exporters import (
     export_pack_conseil_html,
     export_simpl_tva_csv,
 )
+from backend.fixtures import TEST_KIT_SPECS, get_test_kit_file
 from backend.importers import parse_csv_balance, parse_pdf_file, parse_xlsx_file
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+STAGING_DIR = UPLOADS_DIR / "_staging"
+SESSION_COOKIE = "menara_session"
 
-app = FastAPI(title="Menara Préfa Global — Cockpit Exécutif DAF (CGNC v2)", version="2.0.0")
+app = FastAPI(title="Menara Préfa Global — Cockpit Exécutif DAF (CGNC v2)", version="2.1.0")
 
 
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
 
 
 # ---------------------------------------------------------------------------
 # Auth & RBAC Helpers
 # ---------------------------------------------------------------------------
-def get_current_user(x_auth_token: str | None = Header(default=None)) -> dict[str, Any]:
+def _extract_token(request: Request, x_auth_token: str | None) -> str | None:
+    if x_auth_token and x_auth_token.strip():
+        return x_auth_token.strip()
+    cookie_val = request.cookies.get(SESSION_COOKIE)
+    if cookie_val and cookie_val.strip():
+        return cookie_val.strip()
+    return None
+
+
+def _set_session_cookie(response: Response, token: str) -> None:
+    response.set_cookie(
+        key=SESSION_COOKIE,
+        value=token,
+        httponly=True,
+        samesite="lax",
+        path="/",
+        max_age=604800,
+    )
+
+
+def get_current_user(
+    request: Request,
+    x_auth_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    token = _extract_token(request, x_auth_token)
+    if not token:
+        raise HTTPException(status_code=401, detail="Authentification requise.")
     with get_conn() as conn:
-        user = get_user_by_token(conn, x_auth_token)
-        if user:
-            return user
-        return get_default_daf_user(conn)
+        user = get_user_by_token(conn, token)
+        if not user:
+            raise HTTPException(status_code=401, detail="Session expirée ou invalide.")
+        return user
 
 
 def require_write(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     if user["role"] == "LECTURE":
         raise HTTPException(status_code=403, detail="Rôle Lecture seule (CAC) : modification non autorisée.")
+    return user
+
+
+def require_daf(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    if user["role"] != "DAF":
+        raise HTTPException(status_code=403, detail="Action réservée au profil DAF.")
     return user
 
 
@@ -78,6 +122,23 @@ class LoginReq(BaseModel):
 
 class RoleSwitchReq(BaseModel):
     email: str
+
+
+class ChangePasswordReq(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class CreateUserReq(BaseModel):
+    email: str
+    full_name: str
+    role: str
+    password: str
+
+
+class SnapshotCreateReq(BaseModel):
+    name: str
+    reason: str = "Manuel"
 
 
 class ScenarioPatchReq(BaseModel):
@@ -133,6 +194,14 @@ class MappingCreateReq(BaseModel):
     label: str
     official_cgnc: str
     audit_note: str = ""
+
+
+class CommitImportReq(BaseModel):
+    preview_id: str
+    fiscal_year: str = "2026"
+    apply_pilotes: bool = True
+    new_mappings: list[MappingCreateReq] = []
+    allow_unbalanced: bool = False
 
 
 class CopilotReq(BaseModel):
@@ -233,7 +302,11 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
     documents = [dict(r) for r in conn.execute("SELECT * FROM documents ORDER BY id DESC").fetchall()]
     tb_count = int(conn.execute("SELECT COUNT(*) FROM trial_balance_lines").fetchone()[0])
     audit_logs = [dict(r) for r in conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 40").fetchall()]
-    users_list = [dict(r) for r in conn.execute("SELECT id, email, full_name, role FROM users ORDER BY id ASC").fetchall()]
+    users_list = [
+        {**dict(r), "must_change_password": bool(r["must_change_password"])}
+        for r in conn.execute("SELECT id, email, full_name, role, must_change_password FROM users ORDER BY id ASC").fetchall()
+    ]
+    snapshots = list_db_snapshots(conn)
 
     model = compute_60m(active_sc["pilotes"], frozen_months=frozen_map)
     scenario_ratios: dict[str, dict[str, Any]] = {}
@@ -265,6 +338,8 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "documents": documents,
         "tb_count": tb_count,
         "audit_logs": audit_logs,
+        "snapshots": snapshots,
+        "test_kit": TEST_KIT_SPECS,
         "model": model,
         "scenario_ratios": scenario_ratios,
         "plan13_ref": plan13_ref,
@@ -279,32 +354,119 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "2.0.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "2.1.0"}
 
 
 @app.post("/api/auth/login")
-def login(req: LoginReq) -> dict[str, Any]:
+def login(req: LoginReq, response: Response) -> dict[str, Any]:
     with get_conn() as conn:
         row = conn.execute("SELECT * FROM users WHERE lower(email) = lower(?)", (req.email.strip(),)).fetchone()
         if not row or not verify_password(req.password, row["password_hash"]):
-            raise HTTPException(status_code=401, detail="Identifiants invalides.")
-        user = {"id": row["id"], "email": row["email"], "full_name": row["full_name"], "role": row["role"]}
+            raise HTTPException(status_code=401, detail="E-mail ou mot de passe incorrect.")
+        user = {
+            "id": row["id"],
+            "email": row["email"],
+            "full_name": row["full_name"],
+            "role": row["role"],
+            "must_change_password": bool(row["must_change_password"]),
+        }
         token = create_session(conn, user["id"])
         log_audit(conn, user, "LOGIN", "AUTH", {"email": user["email"]})
+        _set_session_cookie(response, token)
         return {"token": token, "user": user}
+
+
+@app.post("/api/auth/logout")
+def logout(
+    request: Request,
+    response: Response,
+    x_auth_token: str | None = Header(default=None),
+) -> dict[str, Any]:
+    token = _extract_token(request, x_auth_token)
+    with get_conn() as conn:
+        user = get_user_by_token(conn, token)
+        if user:
+            log_audit(conn, user, "LOGOUT", "AUTH", {"email": user["email"]})
+        delete_session(conn, token)
+    response.delete_cookie(key=SESSION_COOKIE, path="/")
+    return {"status": "ok"}
+
+
+@app.get("/api/auth/me")
+def auth_me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    return {"user": user}
+
+
+@app.post("/api/auth/change-password")
+def change_password(
+    req: ChangePasswordReq,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    if len(req.new_password) < 8:
+        raise HTTPException(status_code=400, detail="Le nouveau mot de passe doit contenir au moins 8 caractères.")
+    if req.new_password == req.current_password:
+        raise HTTPException(status_code=400, detail="Le nouveau mot de passe doit être différent de l'ancien.")
+    with get_conn() as conn:
+        row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
+        if not row or not verify_password(req.current_password, row["password_hash"]):
+            raise HTTPException(status_code=401, detail="Mot de passe actuel incorrect.")
+        update_user_password(conn, user["id"], req.new_password, must_change=0)
+        log_audit(conn, user, "CHANGE_PASSWORD", "AUTH", {"email": user["email"]})
+        updated = {**user, "must_change_password": False}
+        return {"status": "ok", "user": updated}
+
+
+@app.post("/api/auth/users")
+def create_user(
+    req: CreateUserReq,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    email = req.email.strip().lower()
+    full_name = req.full_name.strip()
+    role = req.role.strip().upper()
+    if "@" not in email or len(full_name) < 2:
+        raise HTTPException(status_code=400, detail="E-mail ou nom complet invalide.")
+    if role not in ("DAF", "TRESORIER", "COMPTABLE", "LECTURE"):
+        raise HTTPException(status_code=400, detail="Rôle invalide.")
+    if len(req.password) < 8:
+        raise HTTPException(status_code=400, detail="Mot de passe initial trop court (min. 8 caractères).")
+    with get_conn() as conn:
+        exists = conn.execute("SELECT 1 FROM users WHERE lower(email) = ?", (email,)).fetchone()
+        if exists:
+            raise HTTPException(status_code=409, detail="Un utilisateur existe déjà avec cet e-mail.")
+        conn.execute(
+            """INSERT INTO users(email, full_name, role, password_hash, must_change_password, created_at)
+               VALUES (?,?,?,?,1,?)""",
+            (email, full_name, role, hash_password(req.password), now_iso()),
+        )
+        log_audit(conn, user, "CREATE_USER", "AUTH", {"email": email, "role": role})
+        users_list = [
+            {**dict(r), "must_change_password": bool(r["must_change_password"])}
+            for r in conn.execute("SELECT id, email, full_name, role, must_change_password FROM users ORDER BY id ASC").fetchall()
+        ]
+        return {"users": users_list}
 
 
 @app.post("/api/auth/switch-role")
-def switch_role(req: RoleSwitchReq) -> dict[str, Any]:
-    """Bascule rapide de profil métier (démo RBAC DAF / Trésorier / Comptable / CAC)."""
+def switch_role(
+    req: RoleSwitchReq,
+    response: Response,
+    current_user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    """Bascule de prévisualisation RBAC (réservée au profil DAF authentifié)."""
     with get_conn() as conn:
-        row = conn.execute("SELECT id, email, full_name, role FROM users WHERE lower(email) = lower(?)", (req.email.strip(),)).fetchone()
+        row = conn.execute(
+            "SELECT id, email, full_name, role, must_change_password FROM users WHERE lower(email) = lower(?)",
+            (req.email.strip(),),
+        ).fetchone()
         if not row:
             raise HTTPException(status_code=404, detail="Utilisateur introuvable.")
-        user = dict(row)
-        token = create_session(conn, user["id"])
-        log_audit(conn, user, "SWITCH_ROLE", "AUTH", {"role": user["role"]})
-        return {"token": token, "user": user}
+        target = dict(row)
+        target["must_change_password"] = bool(target.get("must_change_password"))
+        token = create_session(conn, target["id"])
+        log_audit(conn, current_user, "SWITCH_ROLE", "AUTH", {"target_email": target["email"], "target_role": target["role"]})
+        _set_session_cookie(response, token)
+        return {"token": token, "user": target}
 
 
 @app.get("/api/workspace")
@@ -684,6 +846,346 @@ def sync_bundled_excel(user: dict[str, Any] = Depends(require_write)) -> dict[st
         ws = _build_workspace_payload(conn, user)
         ws["import_report"] = {"filename": "Modele-Marocain-CGNC-v2.xlsx", **parsed}
         return ws
+
+
+def _format_size(num_bytes: int) -> str:
+    return f"{num_bytes / 1024:.0f} KB" if num_bytes < 1024 * 1024 else f"{num_bytes / (1024 * 1024):.1f} MB"
+
+
+@app.get("/api/import/test-kit")
+def list_test_kit(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    return {"items": TEST_KIT_SPECS}
+
+
+@app.get("/api/import/test-kit/{kit_id}/download")
+def download_test_kit_file(kit_id: str, user: dict[str, Any] = Depends(get_current_user)) -> Response:
+    try:
+        filename, content, mime_type, _ = get_test_kit_file(kit_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(
+        content=content,
+        media_type=mime_type,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/import/preview")
+async def import_preview(
+    file: UploadFile | None = File(default=None),
+    test_kit_id: str | None = Form(default=None),
+    fiscal_year: str = Form("2026"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    """Étape 1 -> 2 : analyse et met en staging un fichier ou un jeu du Kit Test sans écriture en base."""
+    if file and file.filename:
+        filename = Path(file.filename).name
+        raw = await file.read()
+        fy = fiscal_year.strip() or "2026"
+    elif test_kit_id and test_kit_id.strip():
+        try:
+            filename, raw, _, kit_fy = get_test_kit_file(test_kit_id.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=404, detail=str(exc)) from exc
+        fy = kit_fy or fiscal_year.strip() or "2026"
+    else:
+        raise HTTPException(status_code=400, detail="Veuillez déposer un fichier ou sélectionner un élément du Kit Test.")
+
+    if not raw:
+        raise HTTPException(status_code=400, detail="Fichier vide.")
+
+    ext = Path(filename).suffix.lower()
+    if ext not in (".csv", ".xlsx", ".pdf"):
+        raise HTTPException(status_code=400, detail=f"Format {ext} non supporté (.csv, .xlsx, .pdf uniquement).")
+
+    with get_conn() as conn:
+        mappings = {
+            r["internal_code"]: r["official_cgnc"]
+            for r in conn.execute("SELECT internal_code, official_cgnc FROM account_mappings").fetchall()
+        }
+
+    try:
+        if ext == ".csv":
+            parsed = parse_csv_balance(raw, mappings)
+            doc_type = "Balance CSV"
+        elif ext == ".xlsx":
+            parsed = parse_xlsx_file(raw)
+            doc_type = "Modèle Excel"
+        else:
+            parsed = parse_pdf_file(raw)
+            doc_type = "Document PDF"
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    STAGING_DIR.mkdir(parents=True, exist_ok=True)
+    preview_id = secrets.token_hex(8)
+    staged_file = STAGING_DIR / f"{preview_id}{ext}"
+    meta_file = STAGING_DIR / f"{preview_id}.meta.json"
+    size_str = _format_size(len(raw))
+    staged_file.write_bytes(raw)
+    meta_file.write_text(
+        json.dumps(
+            {
+                "preview_id": preview_id,
+                "filename": filename,
+                "ext": ext,
+                "doc_type": doc_type,
+                "fiscal_year": fy,
+                "size_str": size_str,
+                "created_by": user["email"],
+                "created_at": now_iso(),
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+
+    preview_payload = {k: v for k, v in parsed.items() if k != "lines"}
+    if ext == ".csv":
+        preview_payload["preview_lines"] = parsed.get("lines", [])[:60]
+
+    return {
+        "preview_id": preview_id,
+        "filename": filename,
+        "ext": ext,
+        "doc_type": doc_type,
+        "fiscal_year": fy,
+        "file_size": size_str,
+        "parsed": preview_payload,
+    }
+
+
+@app.post("/api/import/commit")
+def import_commit(
+    req: CommitImportReq,
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    """Étape 2 -> 3 : valide l'import, crée un snapshot auto, applique les mappings et écrit en base."""
+    if not re.fullmatch(r"[a-f0-9]{16}", req.preview_id or ""):
+        raise HTTPException(status_code=400, detail="Identifiant de prévisualisation invalide.")
+
+    meta_file = STAGING_DIR / f"{req.preview_id}.meta.json"
+    if not meta_file.exists():
+        raise HTTPException(status_code=404, detail="Prévisualisation expirée ou introuvable. Relancez l'étape 1.")
+
+    meta_info = json.loads(meta_file.read_text(encoding="utf-8"))
+    ext = meta_info["ext"]
+    filename = meta_info["filename"]
+    doc_type = meta_info["doc_type"]
+    size_str = meta_info["size_str"]
+    fy = (req.fiscal_year or meta_info["fiscal_year"] or "2026").strip()
+
+    staged_file = STAGING_DIR / f"{req.preview_id}{ext}"
+    if not staged_file.exists():
+        raise HTTPException(status_code=404, detail="Fichier staged introuvable.")
+    raw = staged_file.read_bytes()
+
+    with get_conn() as conn:
+        mappings = {
+            r["internal_code"]: r["official_cgnc"]
+            for r in conn.execute("SELECT internal_code, official_cgnc FROM account_mappings").fetchall()
+        }
+    for nm in req.new_mappings:
+        code = nm.internal_code.strip()
+        target = nm.official_cgnc.strip()
+        if code and target:
+            mappings[code] = target
+
+    try:
+        if ext == ".csv":
+            parsed = parse_csv_balance(raw, mappings)
+        elif ext == ".xlsx":
+            parsed = parse_xlsx_file(raw)
+        else:
+            parsed = parse_pdf_file(raw)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if ext == ".csv" and not parsed.get("balanced", True):
+        if not req.allow_unbalanced:
+            diff_val = parsed.get("balance_diff", 0.0)
+            raise HTTPException(
+                status_code=422,
+                detail=f"Import bloqué : écart Débit/Crédit de {diff_val:+,.2f} DH. Corrigez la balance ou demandez une dérogation DAF.".replace(",", " "),
+            )
+        if user["role"] != "DAF":
+            raise HTTPException(
+                status_code=403,
+                detail="Seul le profil DAF peut forcer l'import d'une balance déséquilibrée.",
+            )
+
+    # Snapshot SQLite automatique avant toute modification
+    auto_snap = create_db_snapshot(
+        name=f"Avant import {filename}",
+        reason="Auto (Import guidé)",
+        created_by=user["full_name"],
+    )
+
+    UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
+    stored = UPLOADS_DIR / filename
+    stored.write_bytes(raw)
+
+    report_meta = {k: v for k, v in parsed.items() if k != "lines"}
+    applied_mappings_count = 0
+    applied_pilotes: dict[str, float] = {}
+
+    with get_conn() as conn:
+        for nm in req.new_mappings:
+            code = nm.internal_code.strip()
+            target = nm.official_cgnc.strip()
+            if code and target:
+                conn.execute(
+                    """INSERT INTO account_mappings(internal_code, label, official_cgnc, audit_note)
+                       VALUES (?,?,?,?)
+                       ON CONFLICT(internal_code) DO UPDATE SET
+                         label=excluded.label, official_cgnc=excluded.official_cgnc, audit_note=excluded.audit_note""",
+                    (code, nm.label.strip() or code, target, nm.audit_note.strip() or "Validé via assistant d'import"),
+                )
+                applied_mappings_count += 1
+
+        status_label = parsed["status"]
+        if ext == ".csv" and not parsed.get("balanced", True) and req.allow_unbalanced:
+            status_label = "IMPORT FORCÉ DAF (ÉCART)"
+
+        cur = conn.execute(
+            """INSERT INTO documents(
+                filename, stored_path, doc_type, fiscal_year, file_size, status,
+                detected_convention, metadata_json, uploaded_by, uploaded_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            (
+                filename,
+                str(stored),
+                doc_type,
+                fy,
+                size_str,
+                status_label,
+                parsed["convention"],
+                json.dumps(report_meta, ensure_ascii=False),
+                user["full_name"],
+                now_iso(),
+            ),
+        )
+        doc_id = cur.lastrowid
+
+        if ext == ".csv" and parsed.get("lines"):
+            yr_int = int(fy) if fy.isdigit() else 2026
+            conn.executemany(
+                """INSERT INTO trial_balance_lines(
+                    document_id, fiscal_year, raw_account, mapped_cgnc, label, debit, credit, net_balance
+                ) VALUES (?,?,?,?,?,?,?,?)""",
+                [
+                    (doc_id, yr_int, ln["raw_account"], ln["mapped_cgnc"], ln["label"], ln["debit"], ln["credit"], ln["net_balance"])
+                    for ln in parsed["lines"]
+                ],
+            )
+
+        if req.apply_pilotes and parsed.get("extracted_pilotes"):
+            sc = _deserialize_scenario(_get_active_scenario_row(conn))
+            applied_pilotes = dict(parsed["extracted_pilotes"])
+            sc["pilotes"].update(applied_pilotes)
+            conn.execute(
+                "UPDATE scenarios SET pilotes_json=?, updated_at=?, updated_by=? WHERE id=?",
+                (json.dumps(sc["pilotes"]), now_iso(), user["full_name"], sc["id"]),
+            )
+
+        log_audit(
+            conn,
+            user,
+            "COMMIT_IMPORT",
+            "DOCUMENT",
+            {
+                "filename": filename,
+                "fiscal_year": fy,
+                "status": status_label,
+                "new_mappings": applied_mappings_count,
+                "applied_pilotes": list(applied_pilotes.keys()),
+                "auto_snapshot_id": auto_snap["id"],
+            },
+        )
+        ws = _build_workspace_payload(conn, user)
+
+    try:
+        staged_file.unlink(missing_ok=True)
+        meta_file.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+    ws["import_report"] = {
+        "filename": filename,
+        "fiscal_year": fy,
+        "doc_type": doc_type,
+        "new_mappings_saved": applied_mappings_count,
+        "applied_pilotes": applied_pilotes,
+        **report_meta,
+    }
+    ws["auto_snapshot"] = auto_snap
+    return ws
+
+
+# ---------------------------------------------------------------------------
+# Sauvegardes SQLite, Snapshots & Réinitialisation Démo
+# ---------------------------------------------------------------------------
+@app.get("/api/backups")
+def get_backups(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    with get_conn() as conn:
+        return {"snapshots": list_db_snapshots(conn)}
+
+
+@app.post("/api/backups/snapshot")
+def create_snapshot_endpoint(
+    req: SnapshotCreateReq,
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    snap = create_db_snapshot(req.name.strip() or "Snapshot manuel", req.reason.strip() or "Manuel", user["full_name"])
+    with get_conn() as conn:
+        log_audit(conn, user, "CREATE_SNAPSHOT", "BACKUP", {"snapshot_id": snap["id"], "name": snap["name"]})
+        ws = _build_workspace_payload(conn, user)
+    ws["snapshot"] = snap
+    return ws
+
+
+@app.post("/api/backups/{snapshot_id}/restore")
+def restore_snapshot_endpoint(
+    snapshot_id: int,
+    request: Request,
+    x_auth_token: str | None = Header(default=None),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    token = _extract_token(request, x_auth_token)
+    try:
+        restored = restore_db_snapshot(snapshot_id, token, user)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user)
+    ws["restored"] = restored
+    return ws
+
+
+@app.get("/api/backups/download")
+def download_sqlite_backup(user: dict[str, Any] = Depends(require_daf)) -> Response:
+    raw = export_db_snapshot_bytes()
+    stamp = now_iso().replace(":", "").replace("-", "").replace("T", "_")
+    fname = f"MenaraPrefa_Backup_{stamp}.db"
+    return Response(
+        content=raw,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
+    )
+
+
+@app.post("/api/backups/reset-demo")
+def reset_demo_endpoint(
+    request: Request,
+    x_auth_token: str | None = Header(default=None),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    token = _extract_token(request, x_auth_token)
+    auto_snap = reset_to_demo_state(token, user)
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user)
+    ws["auto_snapshot"] = auto_snap
+    return ws
 
 
 @app.post("/api/copilot")

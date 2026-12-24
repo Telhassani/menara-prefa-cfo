@@ -25,8 +25,37 @@ def _to_float(val: Any) -> float:
         return 0.0
 
 
+# Référentiel de suggestions CGNC Maroc pour comptes ERP non standard / non mappés
+_SUGGESTIONS_CGNC: dict[str, tuple[str, str]] = {
+    "612900": ("61219", "Achats spéciaux / autres matières (code ERP 6 chiffres)"),
+    "345600": ("34551", "TVA récupérable sur immobilisations (code ERP 6 chiffres)"),
+    "441800": ("4417", "Fournisseurs — factures non parvenues (code ERP 6 chiffres)"),
+    "613200": ("6131", "Location engins / matériel (code PCG/ERP)"),
+    "622600": ("61365", "Honoraires externes (code PCG/ERP)"),
+}
+
+
+def _suggest_cgnc(raw_acc: str, label: str) -> tuple[str, str] | None:
+    if raw_acc in _SUGGESTIONS_CGNC:
+        return _SUGGESTIONS_CGNC[raw_acc]
+    low = label.lower()
+    if len(raw_acc) >= 6:
+        if "tva" in low and ("immo" in low or "invest" in low):
+            return ("34551", "TVA récupérable sur immobilisations")
+        if "tva" in low and "charge" in low:
+            return ("34552", "TVA récupérable sur charges")
+        if "fourn" in low and ("non parvenu" in low or "fnp" in low):
+            return ("4417", "Fournisseurs — factures non parvenues")
+        if raw_acc.startswith("612"):
+            return ("61219", "Autres matières et fournitures consommables")
+        if raw_acc.startswith("613") or raw_acc.startswith("614"):
+            return (raw_acc[:4], "Reclassement charges externes CGNC")
+        return (raw_acc[:4], "Code ERP non standard (>= 6 chiffres)")
+    return None
+
+
 def parse_csv_balance(raw_bytes: bytes, mappings: dict[str, str]) -> dict[str, Any]:
-    """Parse une balance générale CSV, applique le mapping CGNC et détecte la convention Classes 6–7."""
+    """Parse une balance générale CSV, applique le mapping CGNC, détecte les comptes non mappés et résume les pilotes."""
     try:
         text = raw_bytes.decode("utf-8-sig")
     except UnicodeDecodeError:
@@ -52,11 +81,26 @@ def parse_csv_balance(raw_bytes: bytes, mappings: dict[str, str]) -> dict[str, A
     col_net = find_col(("solde", "montant", "net", "balance"))
 
     lines: list[dict[str, Any]] = []
+    unmapped_accounts: list[dict[str, Any]] = []
     tot_deb = 0.0
     tot_crd = 0.0
     mapped_count = 0
     cl67_nonzero = 0
     v7121_val = 0.0
+
+    # Agrégats CGNC pour synthèse & extraction de pilotes
+    ca_ht = 0.0
+    achats_612 = 0.0
+    a61211 = 0.0
+    a61212 = 0.0
+    a61213 = 0.0
+    a61219 = 0.0
+    externes_613_614 = 0.0
+    personnel_617 = 0.0
+    clients_342 = 0.0
+    stocks_31 = 0.0
+    fournisseurs_441 = 0.0
+    banques_514 = 0.0
 
     for row in reader:
         raw_acc = str(row.get(col_acc) or "").strip()
@@ -73,13 +117,61 @@ def parse_csv_balance(raw_bytes: bytes, mappings: dict[str, str]) -> dict[str, A
         mapped = mappings.get(raw_acc, raw_acc)
         if mapped != raw_acc:
             mapped_count += 1
+        elif raw_acc not in mappings:
+            suggestion = _suggest_cgnc(raw_acc, label)
+            if suggestion:
+                sugg_code, sugg_reason = suggestion
+                unmapped_accounts.append({
+                    "raw_account": raw_acc,
+                    "label": label,
+                    "debit": round(deb, 2),
+                    "credit": round(crd, 2),
+                    "net_balance": round(net, 2),
+                    "suggested_cgnc": sugg_code,
+                    "reason": sugg_reason,
+                })
+                # Utiliser le compte suggéré pour l'agrégation temporaire de synthèse
+                mapped_for_sum = sugg_code
+            else:
+                mapped_for_sum = mapped
+        else:
+            mapped_for_sum = mapped
+
+        if raw_acc in mappings or mapped != raw_acc:
+            mapped_for_sum = mapped
+
         tot_deb += deb
         tot_crd += crd
 
         if raw_acc.startswith(("6", "7")) and abs(net) > 0.01:
             cl67_nonzero += 1
-        if raw_acc.startswith("7121"):
+        if mapped_for_sum.startswith("7121"):
             v7121_val += abs(net)
+        if mapped_for_sum.startswith(("711", "712")):
+            ca_ht += (crd - deb)
+        elif mapped_for_sum.startswith("612"):
+            amt = deb - crd
+            achats_612 += amt
+            if mapped_for_sum.startswith("61211"):
+                a61211 += amt
+            elif mapped_for_sum.startswith("61212"):
+                a61212 += amt
+            elif mapped_for_sum.startswith("61213"):
+                a61213 += amt
+            else:
+                a61219 += amt
+        elif mapped_for_sum.startswith(("613", "614")):
+            externes_613_614 += (deb - crd)
+        elif mapped_for_sum.startswith("617"):
+            personnel_617 += (deb - crd)
+        elif mapped_for_sum.startswith("342"):
+            clients_342 += (deb - crd)
+        elif mapped_for_sum.startswith("31"):
+            stocks_31 += (deb - crd)
+        elif mapped_for_sum.startswith("441"):
+            fournisseurs_441 += (crd - deb)
+        elif mapped_for_sum.startswith("514"):
+            banques_514 += (deb - crd)
 
         lines.append({
             "raw_account": raw_acc,
@@ -98,6 +190,30 @@ def parse_csv_balance(raw_bytes: bytes, mappings: dict[str, str]) -> dict[str, A
     diff = round(tot_deb - tot_crd, 2)
     balanced = abs(diff) <= 1.0
 
+    cgnc_summary = {
+        "ca_ht": round(ca_ht, 2),
+        "achats_612": round(achats_612, 2),
+        "externes_613_614": round(externes_613_614, 2),
+        "personnel_617": round(personnel_617, 2),
+        "clients_342": round(clients_342, 2),
+        "stocks_31": round(stocks_31, 2),
+        "fournisseurs_441": round(fournisseurs_441, 2),
+        "banques_514": round(banques_514, 2),
+    }
+
+    extracted_pilotes: dict[str, float] = {}
+    if ca_ht > 1_000_000:
+        extracted_pilotes["a61211"] = round((a61211 / ca_ht) * 100.0, 2)
+        extracted_pilotes["a61212"] = round((a61212 / ca_ht) * 100.0, 2)
+        extracted_pilotes["a61213"] = round((a61213 / ca_ht) * 100.0, 2)
+        extracted_pilotes["a61219"] = round((a61219 / ca_ht) * 100.0, 2)
+        # Ratios de rotation BFR (TTC approx. 1,20 pour clients/fournisseurs)
+        extracted_pilotes["dso"] = round(max(15.0, min(180.0, (clients_342 / (ca_ht * 1.20)) * 365.0)), 1)
+        if achats_612 > 100_000:
+            extracted_pilotes["dio"] = round(max(10.0, min(240.0, (stocks_31 / achats_612) * 365.0)), 1)
+        achats_ext_ttc = max(1.0, (achats_612 + externes_613_614) * 1.20)
+        extracted_pilotes["dpo"] = round(max(15.0, min(180.0, (fournisseurs_441 / achats_ext_ttc) * 365.0)), 1)
+
     return {
         "status": "IMPORT VALIDE" if balanced else "ÉCART DÉBIT/CRÉDIT",
         "convention": convention,
@@ -107,6 +223,9 @@ def parse_csv_balance(raw_bytes: bytes, mappings: dict[str, str]) -> dict[str, A
         "total_credit": round(tot_crd, 2),
         "balance_diff": diff,
         "balanced": balanced,
+        "unmapped_accounts": unmapped_accounts,
+        "cgnc_summary": cgnc_summary,
+        "extracted_pilotes": extracted_pilotes,
         "lines": lines,
     }
 
