@@ -1,6 +1,6 @@
-import { api } from './api.js?v=3';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=3';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=3';
+import { api } from './api.js?v=4';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=4';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=4';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -1761,6 +1761,7 @@ window.appActions = {
       ui.importApplyPilotes = true;
       ui.importStep = 2;
       renderMain();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast(`Fichier analysé : ${pv.filename}`);
     } catch (err) {
       showToast(err.message, true);
@@ -1770,7 +1771,7 @@ window.appActions = {
   },
   async previewTestKit(kitId) {
     try {
-      const pv = await api.previewImport({ testKitId, fiscalYear: ui.importYear });
+      const pv = await api.previewImport({ testKitId: kitId, fiscalYear: ui.importYear });
       ui.importPreview = pv;
       ui.importDraftMappings = {};
       (pv.parsed?.unmapped_accounts || []).forEach(u => {
@@ -1780,6 +1781,7 @@ window.appActions = {
       ui.importApplyPilotes = true;
       ui.importStep = 2;
       renderMain();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast(`Kit Test chargé : ${pv.filename}`);
     } catch (err) {
       showToast(err.message, true);
@@ -1810,6 +1812,7 @@ window.appActions = {
       ui.importStep = 3;
       ui.ws = ws;
       renderAll();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
       showToast(`Import validé : ${ws.import_report?.filename || 'OK'}`);
     } catch (err) {
       showToast(err.message, true);
