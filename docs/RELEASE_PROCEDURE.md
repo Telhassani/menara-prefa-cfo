@@ -23,7 +23,13 @@ Chaque modification, correction de bug ou nouvelle fonctionnalité suit obligato
    - `node --check` sur les 4 modules JS.
    - `eslint frontend/*.js` (`no-undef`, `no-dupe-keys`, `no-unreachable`, `no-redeclare` — empêche les erreurs comme `Can't find variable: testKitId`).
    - Suite complète de tests unitaires Python (`python3 -m unittest discover -s tests -v`).
-   - **Smoke test HTTP réel** sur un `uvicorn` éphémère (`127.0.0.1:18099`, base SQLite temporaire isolée) : `/api/health`, `401` sans auth, login cookie `HttpOnly`, `test_kit`, preview `2025R`, blocage `422` anomalie, téléchargement `.db` (`SQLite format 3`), logout (`401`).
+   - **Smoke test HTTP réel** sur un `uvicorn` éphémère (`127.0.0.1:18099`, base SQLite temporaire isolée) : `/api/health`, `401` sans auth, login cookie `HttpOnly`, `test_kit`, preview `2025R`, blocage `422` anomalie, téléchargement `.db` (`SQLite format 3`), Copilot DAF + `403` non-DAF, logout (`401`).
+
+2b. **Test obligatoire sur le navigateur intégré (Desktop `1440×900` + Mobile `390×844`)**  
+   Avant la release finale de toute nouvelle fonctionnalité ou modification UI :
+   - Démarrer `uvicorn` localement (`IsDaemon: true`) et ouvrir `http://localhost:8000/?v=N` dans le navigateur intégré.
+   - Vérifier : chargement propre des assets `?v=N`, `0` erreur JS non interceptée, rendu Clair/Sombre, et layout mobile `390×844` sans débordement horizontal.
+   - *(Note : si le proxy sandbox du navigateur intégré bloque les requêtes `POST` d'authentification, toute la chaîne `POST` / écriture est confirmée par le smoke test HTTP réel de `./scripts/verify.sh`.)*
 
 3. **Commit & Push sur GitHub (`main`)**  
    Effectué automatiquement par `./scripts/release.sh`, qui :
