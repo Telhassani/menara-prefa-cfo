@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=6" />
+  <link rel="stylesheet" href="/styles.css?v=7" />
 </head>
 <body class="antialiased">
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -111,13 +111,13 @@
           <!-- Identité Mobile -->
           <div class="flex lg:hidden items-center gap-2 min-w-0 shrink-0">
             <div class="w-8 h-8 rounded-lg flex items-center justify-center font-bold text-xs shrink-0" style="background:var(--primary);color:var(--primary-foreground);">MP</div>
-            <span class="font-bold text-sm tracking-tight truncate">Menara Préfa</span>
+            <span class="hidden min-[430px]:inline font-bold text-sm tracking-tight truncate">Menara Préfa</span>
           </div>
 
           <!-- Contrôles STRICTEMENT contextuels au pilier actif (desktop) -->
           <div id="topbarContext" class="hidden lg:flex items-center gap-2 min-w-0 flex-1 overflow-x-auto no-scrollbar"></div>
 
-          <!-- Droite : Thème Mob + Rôle Mob + ⌘K + Switch Pilotes + Pack Conseil (unique) -->
+          <!-- Droite : Thème Mob + Rôle Mob + ⌘K + IA (DAF) + Switch Pilotes + Pack Conseil (unique) -->
           <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button id="btnThemeMob" onclick="appActions.toggleTheme()" class="lg:hidden tap-target rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" style="color:var(--muted-foreground);" aria-label="Basculer Clair ou Sombre"></button>
             <button id="roleUserBadgeMob" onclick="appActions.openRoleModal()" class="lg:hidden tap-target px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-mono text-xs font-semibold" aria-label="Profil RBAC">DAF</button>
@@ -126,6 +126,11 @@
               <span id="icoSearchTop" class="shrink-0"></span>
               <span class="hidden xl:inline whitespace-nowrap">Rechercher / Copilot…</span>
               <span class="hidden sm:inline font-mono text-xs px-1.5 py-0.5 rounded border border-[var(--card-border)]" style="color:var(--subtle-foreground);">⌘K</span>
+            </button>
+
+            <button id="btnCopilotTop" onclick="appActions.openCopilot()" class="hidden tap-target inline-flex items-center gap-1.5 px-2.5 sm:px-3 h-9 rounded-lg border tint-primary text-xs font-semibold hover:opacity-90 whitespace-nowrap" aria-label="Ouvrir Copilot IA DAF">
+              <span id="icoCopilotTop" class="shrink-0"></span>
+              <span>IA</span>
             </button>
 
             <button id="btnPilotesToggle" onclick="appActions.togglePilotesPane()" role="switch" aria-checked="false" class="tap-target inline-flex items-center gap-2 px-2.5 sm:px-3 h-9 rounded-lg border text-xs font-semibold transition-all whitespace-nowrap">
@@ -245,6 +250,6 @@
 
   <div id="toastArea" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
 
-  <script type="module" src="/app.js?v=6"></script>
+  <script type="module" src="/app.js?v=7"></script>
 </body>
 </html>

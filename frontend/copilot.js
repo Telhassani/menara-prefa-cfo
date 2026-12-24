@@ -191,22 +191,33 @@ export function renderCopilotHeader(ui, escHtml, ICONS) {
   const badge = isOnline
     ? `<span class="px-2 py-0.5 rounded-full border tint-success font-mono text-[10px] font-semibold whitespace-nowrap">● ${escHtml(modelLbl)}</span>`
     : `<span class="px-2 py-0.5 rounded-full border tint-warning font-mono text-[10px] font-semibold whitespace-nowrap">● Mode hors-ligne</span>`;
+  const settingsBtnCls = (ui.copilotSettingsOpen || !isOnline)
+    ? 'tint-primary font-bold'
+    : 'border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold';
+  const missingBanner = (!isOnline && !ui.copilotSettingsOpen)
+    ? `<div class="px-3.5 sm:px-4 py-2 border-b border-[var(--card-border)] tint-warning flex items-center justify-between gap-2 text-[11px]">
+         <span class="font-medium leading-snug">Clé API Gemini non configurée (mode hors-ligne actif).</span>
+         <button onclick="appActions.toggleCopilotSettings()" class="px-2.5 h-7 rounded-lg font-bold shrink-0 whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);">Configurer clé →</button>
+       </div>`
+    : '';
 
   return `
-    <div class="p-3.5 sm:p-4 border-b border-[var(--card-border)] flex items-start justify-between gap-2 bg-[var(--card-subtle)]">
-      <div class="min-w-0">
-        <div class="flex flex-wrap items-center gap-2">
-          <span class="text-xs font-bold uppercase inline-flex items-center gap-1.5" style="color:var(--primary);">${ICONS.sparkle} Copilot IA DAF</span>
-          ${badge}
+    <div class="p-3.5 sm:p-4 border-b border-[var(--card-border)] space-y-2.5 bg-[var(--card-subtle)]">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="text-xs font-bold uppercase inline-flex items-center gap-1.5" style="color:var(--primary);">${ICONS.sparkle} Copilot IA DAF</span>
+            ${badge}
+          </div>
+          <div class="text-[11px] mt-1 truncate" style="color:var(--muted-foreground);">Exclusif DAF · Agrégats anonymisés (zéro fuite) · Outils Python CGNC</div>
         </div>
-        <div class="text-[11px] mt-1 truncate" style="color:var(--muted-foreground);">Exclusif DAF · Agrégats anonymisés (zéro fuite) · Outils Python CGNC</div>
-      </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <button onclick="appActions.newCopilotThread()" title="Nouveau fil" class="px-2 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-[11px] font-semibold whitespace-nowrap">+ Fil</button>
-        <button onclick="appActions.toggleCopilotSettings()" title="Réglages Gemini API" class="px-2 h-8 rounded-lg border ${ui.copilotSettingsOpen ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]'} text-[11px] font-semibold whitespace-nowrap">⚙ Réglages</button>
         <button id="btnCloseCopilot" onclick="appActions.closeCopilot()" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center shrink-0" aria-label="Fermer">${ICONS.close}</button>
       </div>
-    </div>`;
+      <div class="flex items-center gap-2">
+        <button onclick="appActions.newCopilotThread()" title="Nouveau fil" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-[11px] font-semibold whitespace-nowrap">+ Nouveau fil</button>
+        <button onclick="appActions.toggleCopilotSettings()" title="Réglages Gemini API" class="px-3 h-8 rounded-lg border ${settingsBtnCls} text-[11px] whitespace-nowrap">⚙ Réglages Gemini</button>
+      </div>
+    </div>${missingBanner}`;
 }
 
 export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {

@@ -1,13 +1,13 @@
-import { api } from './api.js?v=6';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=6';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=6';
+import { api } from './api.js?v=7';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=7';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=7';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=6';
+} from './copilot.js?v=7';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -213,6 +213,7 @@ function hydrateStaticIcons() {
   set('btnThemeMob', isDark ? ICONS.sun : ICONS.moon);
   set('btnThemeLogin', isDark ? ICONS.sun : ICONS.moon);
   set('icoSearchTop', ICONS.search);
+  set('icoCopilotTop', ICONS.sparkle);
   set('icoCmdkSearch', ICONS.search);
   set('icoPilotesMob', ICONS.sliders);
   set('icoPackTop', ICONS.fileOut);
@@ -258,6 +259,8 @@ function renderNav() {
   document.getElementById('roleUserInitials').textContent = initialsOf(u.full_name);
   document.getElementById('roleUserBadge').textContent = u.role;
   document.getElementById('roleUserBadgeMob').textContent = u.role;
+  const cpTop = document.getElementById('btnCopilotTop');
+  if (cpTop) cpTop.classList.toggle('hidden', !isDaf());
   const ctrl = ui.ws.controls;
   document.getElementById('healthCount').textContent = `${ctrl.passed}/${ctrl.total}`;
   document.getElementById('healthDot').style.background = ctrl.critical_failures === 0 ? 'var(--success)' : 'var(--error)';
@@ -1928,9 +1931,12 @@ window.appActions = {
       <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Ratios CGNC</div>
       ${ratioMatches.map(k => `<button onclick="appActions.openRatioDetail('${k}');appActions.closeCmdK()" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs"><span class="font-medium">${RATIO_META[k].label}</span><span class="font-mono" style="color:var(--subtle-foreground);">Cible ${RATIO_META[k].target}</span></button>`).join('')}
       ${isDaf() ? `
-      <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide flex items-center justify-between" style="color:var(--primary);">
+      <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide flex items-center justify-between gap-2" style="color:var(--primary);">
         <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot IA DAF (Gemini 2.5)</span>
-        <button onclick="appActions.closeCmdK();appActions.openCopilot()" class="font-medium normal-case hover:underline" style="color:var(--muted-foreground);">Ouvrir tiroir complet →</button>
+        <span class="inline-flex items-center gap-2.5 shrink-0">
+          <button onclick="appActions.closeCmdK();appActions.openCopilotSettings()" class="font-semibold normal-case hover:underline" style="color:var(--primary);">⚙ Réglages Gemini</button>
+          <button onclick="appActions.closeCmdK();appActions.openCopilot()" class="font-medium normal-case hover:underline" style="color:var(--muted-foreground);">Ouvrir →</button>
+        </span>
       </div>
       <div class="px-2 pb-2 space-y-1.5">
         ${q ? `<button onclick="appActions.cmdkAskCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs font-semibold border tint-primary">Interroger Copilot : « ${escHtml(q)} »</button>` : `<button onclick="appActions.closeCmdK();appActions.openCopilot()" class="w-full text-left px-3 py-2 rounded-lg text-xs border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)]" style="color:var(--muted-foreground);">Ex : Impact ciment +2 %, DSO −10 jours, Note Conseil…</button>`}
@@ -1978,6 +1984,15 @@ window.appActions = {
     } catch (err) {
       showToast(err.message || 'Impossible de charger les réglages Copilot', true);
     }
+  },
+  async openCopilotSettings() {
+    if (!isDaf()) {
+      showToast('Le Copilot IA est réservé exclusivement au profil DAF.', true);
+      return;
+    }
+    ui.copilotSettingsOpen = true;
+    ui.copilotTestResult = null;
+    await this.openCopilot();
   },
   async openCopilotWithPrompt(prompt, tag = 'general', note = '') {
     if (!isDaf()) return;
@@ -2243,6 +2258,8 @@ window.appActions = {
             <button onclick="appActions.logout()" class="px-2.5 h-7 rounded-lg border tint-error text-[11px] font-semibold">Déconnexion</button>
           </div>
         </div>
+
+        ${isDaf ? `<button onclick="appActions.closeModal();appActions.openCopilotSettings()" class="w-full p-2.5 rounded-xl border tint-primary flex items-center justify-between gap-2 text-xs font-semibold hover:opacity-90"><span class="inline-flex items-center gap-2">${ICONS.sparkle}<span>Réglages Copilot IA (Clé API Gemini)</span></span><span>Ouvrir →</span></button>` : ''}
 
         ${pwAlert}
         <form onsubmit="appActions.submitChangePassword(event)" class="space-y-2 pt-1 border-t border-[var(--card-border)]">
