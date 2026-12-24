@@ -392,10 +392,14 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         me_after = get_current_user(self._make_req(cookie_token=tok), x_auth_token=None)
         self.assertFalse(me_after["must_change_password"])
 
-        # Reset démo : snapshot auto créé, pilote revient au Central, utilisateur & mot de passe préservés
+        # Reset démo : snapshot auto créé, rétention stricte 1 seul fallback (ancien purgé du disque)
+        from backend.db import get_snapshots_dir
+
         rst = reset_demo_endpoint(self._make_req(cookie_token=tok), x_auth_token=tok, user=me_after)
         self.assertAlmostEqual(rst["active_scenario"]["pilotes"]["a61211"], BASE_PILOTES["a61211"])
-        self.assertGreaterEqual(len(rst["snapshots"]), 2)
+        self.assertEqual(len(rst["snapshots"]), 1)
+        self.assertEqual(len(list(get_snapshots_dir().glob("*.db"))), 1)
+        self.assertEqual(rst["max_snapshots"], 1)
         self.assertIsNotNone(login(LoginReq(email="elhassani.tariq@gmail.com", password="KeptPassword2027!"), Response())["token"])
 
     def test_legacy_db_migration_to_tariq_email(self) -> None:

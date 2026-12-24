@@ -7,8 +7,14 @@ services:
       - "127.0.0.1:8085:8000"
     environment:
       - MENARA_DB_PATH=/app/data/menara_prefa.db
+      - MENARA_MAX_SNAPSHOTS=1
     volumes:
       - menara_prefa_data:/app/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "5m"
+        max-file: "2"
 
 volumes:
   menara_prefa_data:

@@ -2,18 +2,19 @@ FROM python:3.12-slim
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    MENARA_DB_PATH=/app/data/menara_prefa.db
+    MENARA_DB_PATH=/app/data/menara_prefa.db \
+    MENARA_MAX_SNAPSHOTS=1
 
 WORKDIR /app
 
 COPY requirements.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt && rm -rf /root/.cache/pip
 
 COPY backend ./backend
 COPY frontend ./frontend
 COPY data/uploads ./data/uploads
 
-RUN mkdir -p /app/data/uploads
+RUN mkdir -p /app/data/uploads /app/data/snapshots
 
 EXPOSE 8000
 

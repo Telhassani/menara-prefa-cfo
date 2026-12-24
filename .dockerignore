@@ -4,8 +4,15 @@ __pycache__/
 .git/
 .github/
 tests/
+docs/
+scripts/
+eslint.config.mjs
 data/*.db
 data/*.db-wal
 data/*.db-shm
+data/snapshots/
+data/uploads/_staging/
 .env
+.venv/
 *.log
+*.md

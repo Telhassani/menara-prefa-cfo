@@ -1,6 +1,6 @@
-import { api } from './api.js?v=4';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=4';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=4';
+import { api } from './api.js?v=5';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=5';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=5';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -1429,13 +1429,14 @@ function renderImportWizard() {
 
 function renderBackupsTab() {
   const snaps = ui.ws.snapshots || [];
+  const maxSnaps = ui.ws.max_snapshots || 1;
   const isDaf = ui.ws.user?.role === 'DAF';
   const ro = isReadOnly();
   return `
     <div class="surface-elevated rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
       <div class="space-y-0.5">
         <h2 class="text-[14px] font-bold">Sauvegardes SQLite &amp; Snapshots à chaud</h2>
-        <p style="color:var(--muted-foreground);">Copies cohérentes WAL-safe (purge auto &gt; 20 snapshots). Un snapshot est créé automatiquement avant chaque import ou réinitialisation.</p>
+        <p style="color:var(--muted-foreground);">Copies cohérentes WAL-safe · Mode éco VPS : <strong>${maxSnaps} seul fallback</strong> conservé sur disque (l'ancien est purgé automatiquement).</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <button ${ro ? 'disabled' : ''} onclick="appActions.openCreateSnapshotModal()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.save} Créer un snapshot</button>
@@ -1446,7 +1447,7 @@ function renderBackupsTab() {
 
     <div class="surface-elevated rounded-2xl overflow-hidden">
       <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between text-xs">
-        <span class="font-bold text-[14px]">Historique des Snapshots (${snaps.length}/20)</span>
+        <span class="font-bold text-[14px]">Sauvegarde de secours active (${snaps.length}/${maxSnaps})</span>
         <span style="color:var(--muted-foreground);">Restauration &amp; Reset réservés au profil <strong>DAF</strong></span>
       </div>
       ${snaps.length ? `

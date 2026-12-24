@@ -46,6 +46,22 @@ Chaque modification, correction de bug ou nouvelle fonctionnalité suit obligato
 
 ---
 
+## Optimisation espace disque VPS (règle 1 seul fallback)
+
+L'application est configurée pour limiter au maximum son empreinte disque sur le VPS :
+
+- **1 seul snapshot de secours (`MENARA_MAX_SNAPSHOTS=1`)** : dès qu'un nouveau snapshot manuel ou automatique est créé (import, reset démo, sauvegarde), l'ancien snapshot est **supprimé en base et sur le disque**, ainsi que tout fichier `.db` orphelin dans `/app/data/snapshots/`.
+- **Compactage SQLite WAL (`PRAGMA wal_checkpoint(TRUNCATE)`)** : exécuté automatiquement au démarrage et après chaque restauration ou réinitialisation pour empêcher le fichier `.db-wal` de grossir.
+- **Purge staging automatique** : les fichiers temporaires de prévisualisation d'import (`data/uploads/_staging/`) de plus d'1 heure sont purgés automatiquement.
+- **Rotation des logs Docker** (`docker-compose.yml`) : `json-file` limité à `max-size: "5m"` et `max-file: "2"` (**10 Mo maximum** de logs).
+- **Build Docker allégé** (`.dockerignore` + `Dockerfile`) : exclut `docs/`, `scripts/`, `tests/`, `eslint.config.mjs`, `*.md`, `data/snapshots/`, `data/uploads/_staging/`, `.venv/` et supprime `/root/.cache/pip`.
+- **Cron hebdomadaire optionnel sur le VPS** (pour nettoyer le cache des builds Docker de l'ensemble de vos stacks) :
+  ```bash
+  0 4 * * 0 docker image prune -f && docker builder prune -f --keep-storage=500MB
+  ```
+
+---
+
 ## Commandes rapides
 
 ```bash
@@ -68,7 +84,7 @@ Chaque modification, correction de bug ou nouvelle fonctionnalité suit obligato
   2. Exécuter `git revert <SHA_BUG>` puis `./scripts/release.sh`.
 - **Données SQLite** :
   1. Dans l'application, ouvrir **Données & Audit → Sauvegardes**.
-  2. Cliquer sur **Restaurer** sur le snapshot créé automatiquement avant l'import ou la mise à jour (votre session active et votre mot de passe sont conservés).
+  2. Cliquer sur **Restaurer** sur l'unique snapshot de secours actif (votre session active et votre mot de passe sont conservés).
 
 ---
 

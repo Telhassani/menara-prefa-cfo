@@ -37,6 +37,50 @@ def get_snapshots_dir() -> Path:
     return get_db_path().parent / "snapshots"
 
 
+def get_max_snapshots() -> int:
+    """Nombre maximal de snapshots de secours conservés sur disque (1 par défaut = 1 seul fallback)."""
+    raw = os.environ.get("MENARA_MAX_SNAPSHOTS", "1").strip()
+    try:
+        val = int(raw)
+    except ValueError:
+        val = 1
+    return max(1, val)
+
+
+def _cleanup_staging_dir(max_age_seconds: int = 3600) -> None:
+    """Purge les fichiers de staging expirés (> 1h) et supprime le dossier s'il est vide."""
+    staging = UPLOADS_DIR / "_staging"
+    if not staging.exists():
+        return
+    cutoff = datetime.now(timezone.utc).timestamp() - max_age_seconds
+    for child in staging.iterdir():
+        try:
+            if child.is_file() and child.stat().st_mtime < cutoff:
+                child.unlink(missing_ok=True)
+        except OSError:
+            pass
+    try:
+        if staging.exists() and not any(staging.iterdir()):
+            staging.rmdir()
+    except OSError:
+        pass
+
+
+def _checkpoint_wal() -> None:
+    """Compacte le journal SQLite WAL (TRUNCATE) pour éviter qu'il ne grossisse sur le VPS."""
+    db_path = get_db_path()
+    if not db_path.exists():
+        return
+    try:
+        conn = sqlite3.connect(str(db_path), timeout=10.0)
+        try:
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE);")
+        finally:
+            conn.close()
+    except sqlite3.OperationalError:
+        pass
+
+
 def now_iso() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -239,9 +283,10 @@ def init_db() -> None:
         )
         _ensure_schema_migrations(conn)
         _seed_if_empty(conn)
+    _checkpoint_wal()
 
 
-def _ensure_schema_migrations(conn: sqlite3.Connection) -> None:
+def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True) -> None:
     """Migrations idempotentes pour les bases SQLite déjà déployées."""
     cols = {r["name"] for r in conn.execute("PRAGMA table_info(users)").fetchall()}
     if "must_change_password" not in cols:
@@ -286,6 +331,11 @@ def _ensure_schema_migrations(conn: sqlite3.Connection) -> None:
                        VALUES ('elhassani.tariq@gmail.com', 'Tariq El Hassani', 'DAF', ?, 1, ?)""",
                     (hash_password("Menara2026!"), now_iso()),
                 )
+
+    # Optimisation espace disque VPS : 1 seul fallback + purge fichiers staging/orphelins
+    if prune_files:
+        _prune_snapshots(conn)
+        _cleanup_staging_dir()
 
 
 def _seed_if_empty(conn: sqlite3.Connection) -> None:
@@ -536,8 +586,38 @@ def list_db_snapshots(conn: sqlite3.Connection) -> list[dict[str, Any]]:
     return result
 
 
+def _prune_snapshots(conn: sqlite3.Connection) -> None:
+    """Conserve strictement les N snapshots les plus récents (1 par défaut) et purge les fichiers .db orphelins."""
+    max_keep = get_max_snapshots()
+    old_rows = conn.execute(
+        "SELECT id, file_path FROM db_snapshots ORDER BY id DESC LIMIT -1 OFFSET ?",
+        (max_keep,),
+    ).fetchall()
+    for old in old_rows:
+        try:
+            p = Path(old["file_path"])
+            if p.exists():
+                p.unlink()
+        except OSError:
+            pass
+        conn.execute("DELETE FROM db_snapshots WHERE id = ?", (old["id"],))
+
+    snap_dir = get_snapshots_dir()
+    if snap_dir.exists():
+        keep_paths = {
+            str(Path(r["file_path"]).resolve())
+            for r in conn.execute("SELECT file_path FROM db_snapshots").fetchall()
+        }
+        for f in snap_dir.glob("*.db"):
+            try:
+                if str(f.resolve()) not in keep_paths:
+                    f.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def create_db_snapshot(name: str, reason: str = "Manuel", created_by: str = "Système") -> dict[str, Any]:
-    """Crée un snapshot SQLite cohérent à chaud via sqlite3.Connection.backup() (purge > 20)."""
+    """Crée un snapshot SQLite cohérent à chaud via sqlite3.Connection.backup() (purge auto selon MENARA_MAX_SNAPSHOTS)."""
     db_path = get_db_path()
     snap_dir = get_snapshots_dir()
     snap_dir.mkdir(parents=True, exist_ok=True)
@@ -565,18 +645,8 @@ def create_db_snapshot(name: str, reason: str = "Manuel", created_by: str = "Sys
         )
         snap_id = cur.lastrowid
 
-        # Purge automatique au-delà de 20 snapshots
-        old_rows = conn.execute(
-            "SELECT id, file_path FROM db_snapshots ORDER BY id DESC LIMIT -1 OFFSET 20"
-        ).fetchall()
-        for old in old_rows:
-            try:
-                p = Path(old["file_path"])
-                if p.exists():
-                    p.unlink()
-            except OSError:
-                pass
-            conn.execute("DELETE FROM db_snapshots WHERE id = ?", (old["id"],))
+        # Purge immédiate pour ne garder que le nombre maximal de fallbacks (1 par défaut)
+        _prune_snapshots(conn)
 
         return {
             "id": snap_id,
@@ -655,9 +725,9 @@ def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[
         src.close()
 
     with get_conn() as conn:
-        _ensure_schema_migrations(conn)
+        _ensure_schema_migrations(conn, prune_files=False)
 
-        # Restaurer l'historique complet des snapshots
+        # Restaurer l'historique complet des snapshots puis appliquer la politique de rétention
         conn.execute("DELETE FROM db_snapshots")
         conn.executemany(
             """INSERT INTO db_snapshots(id, name, reason, file_path, size_bytes, created_by, created_at)
@@ -667,6 +737,7 @@ def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[
                 for s in saved_snapshots
             ],
         )
+        _prune_snapshots(conn)
 
         # Préserver le mot de passe et le statut must_change_password de l'utilisateur courant
         existing_u = conn.execute(
@@ -718,6 +789,7 @@ def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[
             {"snapshot_id": snapshot_id, "name": snap_info["name"]},
         )
 
+    _checkpoint_wal()
     return snap_info
 
 
@@ -752,5 +824,6 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
             "BACKUP",
             {"auto_snapshot_id": auto_snap["id"], "auto_snapshot_name": auto_snap["name"]},
         )
+    _checkpoint_wal()
     return auto_snap
 
