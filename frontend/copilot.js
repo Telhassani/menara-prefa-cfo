@@ -1,5 +1,5 @@
 /**
- * Module Frontend — Copilot IA DAF (Gemini 2.5 + Markdown XSS-safe + Cartes d'action + Réglages)
+ * Module Frontend — Copilot IA DAF (Gemini 3.8 Flash / 3.5 Flash-Lite + Markdown XSS-safe + Cartes d'action + Réglages)
  * Menara Préfa Global — Réservé au profil DAF
  */
 
@@ -187,7 +187,7 @@ export function getContextualChips(activePillar) {
 export function renderCopilotHeader(ui, escHtml, ICONS) {
   const s = ui.copilotSettings || ui.ws?.copilot_meta || {};
   const isOnline = !!s.has_api_key;
-  const modelLbl = s.model || 'gemini-2.5-flash';
+  const modelLbl = s.model || 'gemini-3.8-flash';
   const badge = isOnline
     ? `<span class="px-2 py-0.5 rounded-full border tint-success font-mono text-[10px] font-semibold whitespace-nowrap">● ${escHtml(modelLbl)}</span>`
     : `<span class="px-2 py-0.5 rounded-full border tint-warning font-mono text-[10px] font-semibold whitespace-nowrap">● Mode hors-ligne</span>`;
@@ -226,7 +226,12 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
   const usage = s.usage_today || { requests: 0, input_tokens: 0, output_tokens: 0 };
   const limitLbl = s.daily_limit > 0 ? `${usage.requests} / ${s.daily_limit} req` : `${usage.requests} req (illimité)`;
   const tokTotal = (usage.input_tokens || 0) + (usage.output_tokens || 0);
-  const models = s.allowed_models || ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash'];
+  const models = s.allowed_models || ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.6-flash'];
+  const modelLabels = {
+    'gemini-3.8-flash': 'gemini-3.8-flash — Recommandé (DAF & outils)',
+    'gemini-3.5-flash-lite': 'gemini-3.5-flash-lite — Rapide & économique',
+    'gemini-3.6-flash': 'gemini-3.6-flash — Équilibré',
+  };
   const srcLbl = s.key_source === 'ui' ? 'clé chiffrée en SQLite' : s.key_source === 'env' ? 'variable GEMINI_API_KEY' : 'aucune clé';
 
   return `
@@ -239,7 +244,7 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
         <label class="block space-y-1">
           <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Modèle Gemini</span>
           <select id="cpModelSel" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 text-xs">
-            ${models.map(m => `<option value="${escAttr(m)}" ${s.model === m ? 'selected' : ''}>${escHtml(m)}</option>`).join('')}
+            ${models.map(m => `<option value="${escAttr(m)}" ${s.model === m ? 'selected' : ''}>${escHtml(modelLabels[m] || m)}</option>`).join('')}
           </select>
         </label>
         <label class="block space-y-1">

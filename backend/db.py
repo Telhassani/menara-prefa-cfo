@@ -285,7 +285,7 @@ def init_db() -> None:
             CREATE TABLE IF NOT EXISTS copilot_settings (
                 id INTEGER PRIMARY KEY CHECK(id = 1),
                 api_key_enc TEXT NOT NULL DEFAULT '',
-                model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+                model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
                 daily_limit INTEGER NOT NULL DEFAULT 50,
                 updated_at TEXT NOT NULL,
                 updated_by TEXT NOT NULL
@@ -345,7 +345,7 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
         CREATE TABLE IF NOT EXISTS copilot_settings (
             id INTEGER PRIMARY KEY CHECK(id = 1),
             api_key_enc TEXT NOT NULL DEFAULT '',
-            model TEXT NOT NULL DEFAULT 'gemini-2.5-flash',
+            model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
             daily_limit INTEGER NOT NULL DEFAULT 50,
             updated_at TEXT NOT NULL,
             updated_by TEXT NOT NULL
@@ -377,6 +377,13 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
         );
         """
     )
+
+    # Migration automatique des modèles Gemini 2.0 / 2.5 dépréciés vers Gemini 3.x (clé chiffrée conservée)
+    for old_model, new_model in LEGACY_GEMINI_MODEL_MAP.items():
+        conn.execute(
+            "UPDATE copilot_settings SET model = ? WHERE model = ?",
+            (new_model, old_model),
+        )
 
     # Migration de l'ancien compte DAF démo vers elhassani.tariq@gmail.com
     new_daf = conn.execute(
@@ -924,9 +931,23 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
 # ---------------------------------------------------------------------------
 # Copilot IA DAF — Chiffrement clé API, Réglages, Usage & Historique borné
 # ---------------------------------------------------------------------------
-ALLOWED_GEMINI_MODELS = ("gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.0-flash")
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+ALLOWED_GEMINI_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash")
+LEGACY_GEMINI_MODEL_MAP = {
+    "gemini-2.0-flash": "gemini-3.8-flash",
+    "gemini-2.5-pro": "gemini-3.8-flash",
+    "gemini-2.5-flash": "gemini-3.5-flash-lite",
+}
 MAX_COPILOT_THREADS = 5
 MAX_COPILOT_MESSAGES = 40
+
+
+def normalize_gemini_model(model: str | None) -> str:
+    """Convertit automatiquement les anciens IDs Gemini 2.0/2.5 vers leurs successeurs Gemini 3.x."""
+    cleaned = (model or DEFAULT_GEMINI_MODEL).strip()
+    if cleaned in LEGACY_GEMINI_MODEL_MAP:
+        return LEGACY_GEMINI_MODEL_MAP[cleaned]
+    return cleaned
 
 
 def _get_copilot_secret() -> bytes:
@@ -1053,7 +1074,8 @@ def get_copilot_settings(conn: sqlite3.Connection) -> dict[str, Any]:
     row = conn.execute(
         "SELECT model, daily_limit, updated_at, updated_by FROM copilot_settings WHERE id = 1"
     ).fetchone()
-    model = row["model"] if (row and row["model"] in ALLOWED_GEMINI_MODELS) else "gemini-2.5-flash"
+    raw_model = normalize_gemini_model(row["model"]) if row else DEFAULT_GEMINI_MODEL
+    model = raw_model if raw_model in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
     daily_limit = int(row["daily_limit"]) if row else 50
     key, source = resolve_gemini_api_key(conn)
     return {
@@ -1080,7 +1102,7 @@ def save_copilot_settings(
     api_key: str | None = None,
     clear_key: bool = False,
 ) -> dict[str, Any]:
-    model_clean = (model or "gemini-2.5-flash").strip()
+    model_clean = normalize_gemini_model(model)
     if model_clean not in ALLOWED_GEMINI_MODELS:
         raise ValueError(f"Modèle Gemini non supporté : {model_clean}")
     limit_clean = max(0, min(5000, int(daily_limit)))

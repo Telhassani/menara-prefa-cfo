@@ -1,4 +1,4 @@
-"""Copilot IA DAF — Gemini 2.5 (REST stdlib) + Tool Calling Python CGNC + confidentialité stricte."""
+"""Copilot IA DAF — Gemini 3.8 Flash / 3.5 Flash-Lite (REST stdlib) + Tool Calling Python CGNC + confidentialité stricte."""
 from __future__ import annotations
 
 import json
@@ -418,24 +418,46 @@ def _call_gemini_rest(api_key: str, model: str, body: dict[str, Any], timeout: i
         raise RuntimeError(f"Connexion Gemini impossible : {exc.reason}") from exc
 
 
-def test_gemini_connection(api_key: str, model: str = "gemini-2.5-flash") -> dict[str, Any]:
+def _build_generation_config(model: str, *, is_test: bool = False) -> dict[str, Any]:
+    """Construit generationConfig compatible Gemini 3.x (sans temperature dépréciée, thinkingLevel adapté)."""
+    if model == "gemini-3.5-flash-lite":
+        level = "minimal" if is_test else "low"
+    else:
+        # gemini-3.8-flash & gemini-3.6-flash ne supportent pas minimal sur 3.8
+        level = "low" if is_test else "medium"
+    return {
+        "maxOutputTokens": 256 if is_test else 4096,
+        "thinkingConfig": {"thinkingLevel": level},
+    }
+
+
+def _extract_visible_text(parts: list[dict[str, Any]]) -> str:
+    """Extrait uniquement les segments textuels visibles (ignore les blocs de réflexion internes)."""
+    return "\n".join(
+        p.get("text", "")
+        for p in parts
+        if p.get("text") and not p.get("thought")
+    ).strip()
+
+
+def test_gemini_connection(api_key: str, model: str = "gemini-3.8-flash") -> dict[str, Any]:
     t0 = time.monotonic()
     res = _call_gemini_rest(
         api_key,
         model,
         {
             "contents": [{"role": "user", "parts": [{"text": "Réponds uniquement par : OK"}]}],
-            "generationConfig": {"maxOutputTokens": 10, "temperature": 0.0},
+            "generationConfig": _build_generation_config(model, is_test=True),
         },
-        timeout=15,
+        timeout=20,
     )
     latency_ms = int((time.monotonic() - t0) * 1000)
     text = ""
     cands = res.get("candidates") or []
     if cands:
         parts = (cands[0].get("content") or {}).get("parts") or []
-        text = " ".join(p.get("text", "") for p in parts if p.get("text")).strip()
-    return {"ok": True, "model": model, "latency_ms": latency_ms, "message": f"Connexion Gemini validée ({latency_ms} ms) — réponse : {text or 'OK'}"}
+        text = _extract_visible_text(parts)
+    return {"ok": True, "model": model, "latency_ms": latency_ms, "message": f"Connexion Gemini validée ({model} · {latency_ms} ms) — réponse : {text or 'OK'}"}
 
 
 def _build_system_prompt(anon_ctx: dict[str, Any], context_note: str = "") -> str:
@@ -535,13 +557,13 @@ def run_copilot_turn(
     frozen_map: dict[int, dict[str, Any]] | None,
     history: list[dict[str, Any]],
     api_key: str,
-    model: str = "gemini-2.5-flash",
+    model: str = "gemini-3.8-flash",
     daily_limit: int = 50,
     requests_today: int = 0,
     context_tag: str = "general",
     context_note: str = "",
 ) -> dict[str, Any]:
-    """Exécute un tour Copilot avec Gemini 2.5 + Tool Calling Python exact, ou bascule en secours hors-ligne."""
+    """Exécute un tour Copilot avec Gemini 3.x + Tool Calling Python exact, ou bascule en secours hors-ligne."""
     active_sc = ws_payload["active_scenario"]
     base_pilotes = active_sc["pilotes"]
     daily = ws_payload["daily"]
@@ -571,10 +593,10 @@ def run_copilot_turn(
         }
 
     if not api_key:
-        return offline_response("aucune clé API Gemini configurée (cliquez sur **⚙ Réglages** pour connecter votre clé Google AI Studio).")
+        return offline_response("aucune clé API Gemini configurée (cliquez sur **⚙ Réglages Gemini** pour connecter votre clé Google AI Studio).")
 
     if daily_limit > 0 and requests_today >= daily_limit:
-        return offline_response(f"plafond journalier atteint ({requests_today}/{daily_limit} requêtes aujourd'hui). Revenez demain ou ajustez le plafond dans **⚙ Réglages**.")
+        return offline_response(f"plafond journalier atteint ({requests_today}/{daily_limit} requêtes aujourd'hui). Revenez demain ou ajustez le plafond dans **⚙ Réglages Gemini**.")
 
     anon_ctx = build_anonymized_context(ws_payload, active_context=context_tag)
     sys_prompt = _build_system_prompt(anon_ctx, context_note=context_note)
@@ -594,15 +616,21 @@ def run_copilot_turn(
     out_tok = 0
     final_text = ""
 
+    def _make_fr(fc_obj: dict[str, Any], name: str, result_obj: dict[str, Any]) -> dict[str, Any]:
+        fr: dict[str, Any] = {"name": name, "response": {"result": result_obj}}
+        if fc_obj.get("id"):
+            fr["id"] = fc_obj["id"]
+        return {"functionResponse": fr}
+
     try:
         for _ in range(4):
             body = {
                 "systemInstruction": {"parts": [{"text": sys_prompt}]},
                 "contents": contents,
                 "tools": _GEMINI_TOOLS,
-                "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048},
+                "generationConfig": _build_generation_config(model, is_test=False),
             }
-            resp = _call_gemini_rest(api_key, model, body, timeout=35)
+            resp = _call_gemini_rest(api_key, model, body, timeout=45)
             usage = resp.get("usageMetadata") or {}
             in_tok += int(usage.get("promptTokenCount") or 0)
             out_tok += int(usage.get("candidatesTokenCount") or 0)
@@ -614,7 +642,7 @@ def run_copilot_turn(
             parts = content.get("parts") or []
             fn_calls = [p["functionCall"] for p in parts if "functionCall" in p]
             if not fn_calls:
-                final_text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+                final_text = _extract_visible_text(parts)
                 break
 
             contents.append({"role": "model", "parts": parts})
@@ -633,9 +661,7 @@ def run_copilot_turn(
                         str(args.get("stress_id") or "ref"),
                     )
                     simulations.append(sim)
-                    fn_responses.append(
-                        {"functionResponse": {"name": fname, "response": {"result": sim}}}
-                    )
+                    fn_responses.append(_make_fr(fc, fname, sim))
                 elif fname == "propose_action":
                     act = build_proposed_action(
                         str(args.get("action_type") or ""),
@@ -649,32 +675,11 @@ def run_copilot_turn(
                     )
                     if act:
                         proposed_actions.append(act)
-                        fn_responses.append(
-                            {
-                                "functionResponse": {
-                                    "name": fname,
-                                    "response": {"result": {"queued": True, "action": act}},
-                                }
-                            }
-                        )
+                        fn_responses.append(_make_fr(fc, fname, {"queued": True, "action": act}))
                     else:
-                        fn_responses.append(
-                            {
-                                "functionResponse": {
-                                    "name": fname,
-                                    "response": {"result": {"queued": False, "error": "Paramètres d'action invalides"}},
-                                }
-                            }
-                        )
+                        fn_responses.append(_make_fr(fc, fname, {"queued": False, "error": "Paramètres d'action invalides"}))
                 else:
-                    fn_responses.append(
-                        {
-                            "functionResponse": {
-                                "name": fname,
-                                "response": {"result": {"error": f"Outil inconnu : {fname}"}},
-                            }
-                        }
-                    )
+                    fn_responses.append(_make_fr(fc, fname, {"error": f"Outil inconnu : {fname}"}))
             contents.append({"role": "user", "parts": fn_responses})
 
         if not final_text:

@@ -1,13 +1,13 @@
-import { api } from './api.js?v=7';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=7';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=7';
+import { api } from './api.js?v=8';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=8';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=8';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=7';
+} from './copilot.js?v=8';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -109,7 +109,7 @@ const ui = {
   copilotBusy: false,
   copilotContextTag: 'general',
   copilotContextNote: '',
-  copilotMsgs: [{ role: 'assistant', content: 'Copilot IA DAF **Menara Préfa Global** prêt. Posez vos questions, demandez une simulation **What-if** exacte, rédigez une **note Conseil Menara Holding** ou demandez une **action confirmable**.\n\n> Cliquez sur **⚙ Réglages** pour connecter votre clé Google AI Studio (**Gemini 2.5 Flash / Pro**).' }],
+  copilotMsgs: [{ role: 'assistant', content: 'Copilot IA DAF **Menara Préfa Global** prêt. Posez vos questions, demandez une simulation **What-if** exacte, rédigez une **note Conseil Menara Holding** ou demandez une **action confirmable**.\n\n> Cliquez sur **⚙ Réglages Gemini** pour connecter votre clé Google AI Studio (**Gemini 3.8 Flash / 3.5 Flash-Lite**).' }],
 };
 
 // -------------------- FORMATAGE & HELPERS --------------------
@@ -1932,7 +1932,7 @@ window.appActions = {
       ${ratioMatches.map(k => `<button onclick="appActions.openRatioDetail('${k}');appActions.closeCmdK()" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs"><span class="font-medium">${RATIO_META[k].label}</span><span class="font-mono" style="color:var(--subtle-foreground);">Cible ${RATIO_META[k].target}</span></button>`).join('')}
       ${isDaf() ? `
       <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide flex items-center justify-between gap-2" style="color:var(--primary);">
-        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot IA DAF (Gemini 2.5)</span>
+        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot IA DAF (Gemini 3.8)</span>
         <span class="inline-flex items-center gap-2.5 shrink-0">
           <button onclick="appActions.closeCmdK();appActions.openCopilotSettings()" class="font-semibold normal-case hover:underline" style="color:var(--primary);">⚙ Réglages Gemini</button>
           <button onclick="appActions.closeCmdK();appActions.openCopilot()" class="font-medium normal-case hover:underline" style="color:var(--muted-foreground);">Ouvrir →</button>
@@ -2015,7 +2015,7 @@ window.appActions = {
     renderCop();
   },
   async saveCopilotSettings() {
-    const model = document.getElementById('cpModelSel')?.value || 'gemini-2.5-flash';
+    const model = document.getElementById('cpModelSel')?.value || 'gemini-3.8-flash';
     const dailyLimit = Number(document.getElementById('cpLimitInp')?.value ?? 50);
     const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
     try {
@@ -2040,7 +2040,7 @@ window.appActions = {
   async clearCopilotKey() {
     try {
       const res = await api.saveCopilotSettings({
-        model: ui.copilotSettings?.model || 'gemini-2.5-flash',
+        model: ui.copilotSettings?.model || 'gemini-3.8-flash',
         daily_limit: ui.copilotSettings?.daily_limit ?? 50,
         clear_key: true,
       });
@@ -2054,7 +2054,7 @@ window.appActions = {
   },
   async testCopilotKey() {
     const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
-    const model = document.getElementById('cpModelSel')?.value || ui.copilotSettings?.model || 'gemini-2.5-flash';
+    const model = document.getElementById('cpModelSel')?.value || ui.copilotSettings?.model || 'gemini-3.8-flash';
     ui.copilotTestResult = { ok: true, message: 'Test de connexion Gemini en cours…' };
     renderCop();
     try {

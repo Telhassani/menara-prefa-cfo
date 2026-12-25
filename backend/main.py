@@ -37,6 +37,7 @@ from backend.db import (
     list_copilot_threads,
     list_db_snapshots,
     log_audit,
+    normalize_gemini_model,
     now_iso,
     record_copilot_usage,
     reset_to_demo_state,
@@ -227,7 +228,7 @@ class CopilotReq(BaseModel):
 
 
 class CopilotSettingsReq(BaseModel):
-    model: str = "gemini-2.5-flash"
+    model: str = "gemini-3.8-flash"
     daily_limit: int = 50
     api_key: str | None = None
     clear_key: bool = False
@@ -1241,7 +1242,7 @@ def reset_demo_endpoint(
 
 
 # ---------------------------------------------------------------------------
-# Copilot IA DAF (Gemini 2.5 + Tool Calling Python + Actions Confirmables)
+# Copilot IA DAF (Gemini 3.x + Tool Calling Python + Actions Confirmables)
 # ---------------------------------------------------------------------------
 @app.get("/api/copilot/settings")
 def get_copilot_settings_endpoint(user: dict[str, Any] = Depends(require_daf)) -> dict[str, Any]:
@@ -1292,7 +1293,7 @@ def test_copilot_settings_endpoint(
         cur = get_copilot_settings(conn)
         saved_key, _ = resolve_gemini_api_key(conn)
     key = (req.api_key or "").strip() or saved_key
-    model = (req.model or "").strip() or cur["model"]
+    model = normalize_gemini_model((req.model or "").strip() or cur["model"])
     if not key:
         raise HTTPException(status_code=400, detail="Aucune clé API Gemini saisie ou enregistrée.")
     try:

@@ -127,7 +127,7 @@ print("  GET /api/backups/download -> 200 OK (SQLite format 3)")
 PY
 
 # 7b. Copilot IA DAF (settings + mode offline)
-curl -sf -b "$COOKIES" "$BASE_URL/api/copilot/settings" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["settings"]["model"]=="gemini-2.5-flash"; print("  GET /api/copilot/settings (DAF) -> 200 OK")'
+curl -sf -b "$COOKIES" "$BASE_URL/api/copilot/settings" | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["settings"]["model"]=="gemini-3.8-flash", d["settings"]; print("  GET /api/copilot/settings (DAF) -> 200 OK (gemini-3.8-flash)")'
 curl -sf -b "$COOKIES" -X POST "$BASE_URL/api/copilot" \
   -H 'Content-Type: application/json' \
   -d '{"question":"Impact ciment +2%"}' | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["mode"]=="offline" and "61211" in d["reply"]; print("  POST /api/copilot (DAF offline) -> 200 OK")'

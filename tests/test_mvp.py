@@ -474,13 +474,26 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         # DAF sauvegarde une clé API Gemini -> chiffrée en SQLite (jamais en clair)
         plain_key = "AIzaSyTestSecretKey_1234567890"
         saved = update_copilot_settings_endpoint(
-            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=40, api_key=plain_key),
+            CopilotSettingsReq(model="gemini-3.8-flash", daily_limit=40, api_key=plain_key),
             user=self.daf,
         )["settings"]
         self.assertTrue(saved["has_api_key"])
+        self.assertEqual(saved["model"], "gemini-3.8-flash")
         self.assertEqual(saved["key_source"], "ui")
         self.assertEqual(saved["daily_limit"], 40)
         self.assertNotIn(plain_key, saved["key_masked"])
+
+        # Migration automatique des anciens IDs Gemini 2.0 / 2.5 -> Gemini 3.x
+        migrated_20 = update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-2.0-flash", daily_limit=40),
+            user=self.daf,
+        )["settings"]
+        self.assertEqual(migrated_20["model"], "gemini-3.8-flash")
+        migrated_25 = update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=40),
+            user=self.daf,
+        )["settings"]
+        self.assertEqual(migrated_25["model"], "gemini-3.5-flash-lite")
 
         with get_conn() as conn:
             raw_enc = conn.execute("SELECT api_key_enc FROM copilot_settings WHERE id = 1").fetchone()["api_key_enc"]
@@ -499,7 +512,7 @@ class TestMenaraPrefaMVP(unittest.TestCase):
 
         # Suppression de la clé
         cleared = update_copilot_settings_endpoint(
-            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=40, clear_key=True),
+            CopilotSettingsReq(model="gemini-3.8-flash", daily_limit=40, clear_key=True),
             user=self.daf,
         )["settings"]
         self.assertFalse(cleared["has_api_key"])
@@ -532,20 +545,21 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         )
 
         update_copilot_settings_endpoint(
-            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=50, api_key="AIzaSyMockKey_0000000001"),
+            CopilotSettingsReq(model="gemini-3.8-flash", daily_limit=50, api_key="AIzaSyMockKey_0000000001"),
             user=self.daf,
         )
 
-        # Simuler 2 tours Gemini : tour 1 appelle simulate_what_if + propose_action, tour 2 renvoie la synthèse Markdown
+        # Simuler 2 tours Gemini 3.8 : tour 1 appelle simulate_what_if + propose_action (avec id), tour 2 inclut un bloc thought + synthèse Markdown
         responses = [
             {
                 "usageMetadata": {"promptTokenCount": 120, "candidatesTokenCount": 40},
                 "candidates": [{
                     "content": {
                         "parts": [
-                            {"functionCall": {"name": "simulate_what_if", "args": {"pilotes_overrides": {"dso": 82}, "stress_id": "ref"}}},
+                            {"functionCall": {"id": "call_sim_1", "name": "simulate_what_if", "args": {"pilotes_overrides": {"dso": 82}, "stress_id": "ref"}}},
                             {
                                 "functionCall": {
+                                    "id": "call_act_2",
                                     "name": "propose_action",
                                     "args": {
                                         "action_type": "update_pilotes",
@@ -563,16 +577,36 @@ class TestMenaraPrefaMVP(unittest.TestCase):
                 "usageMetadata": {"promptTokenCount": 210, "candidatesTokenCount": 65},
                 "candidates": [{
                     "content": {
-                        "parts": [{"text": "Simulation exacte terminée : cliquez sur **Appliquer** ci-dessous pour passer le DSO à **82 j**."}]
+                        "parts": [
+                            {"thought": True, "text": "INTERNAL_THOUGHT_DO_NOT_LEAK"},
+                            {"text": "Simulation exacte terminée : cliquez sur **Appliquer** ci-dessous pour passer le DSO à **82 j**."},
+                        ]
                     }
                 }],
             },
         ]
 
-        with patch("backend.copilot._call_gemini_rest", side_effect=responses) as mock_call:
+        captured_bodies = []
+
+        def fake_gemini(api_key, model, body, timeout=30):
+            captured_bodies.append(body)
+            return responses[len(captured_bodies) - 1]
+
+        with patch("backend.copilot._call_gemini_rest", side_effect=fake_gemini) as mock_call:
             res = copilot_chat(CopilotReq(question="Simule un DSO à 82 jours et propose la modification", context_tag="treso"), user=self.daf)
             self.assertEqual(mock_call.call_count, 2)
+            # Vérifie Gemini 3.x config (thinkingConfig, pas de temperature dépréciée)
+            gen_cfg = captured_bodies[0]["generationConfig"]
+            self.assertNotIn("temperature", gen_cfg)
+            self.assertEqual(gen_cfg["thinkingConfig"]["thinkingLevel"], "medium")
+            # Vérifie que les functionResponse renvoient exactement les id des functionCall
+            fr_parts = captured_bodies[1]["contents"][-1]["parts"]
+            self.assertEqual(fr_parts[0]["functionResponse"]["id"], "call_sim_1")
+            self.assertEqual(fr_parts[1]["functionResponse"]["id"], "call_act_2")
+            # Vérifie que le bloc de réflexion interne n'est pas exposé
+            self.assertNotIn("INTERNAL_THOUGHT_DO_NOT_LEAK", res["reply"])
             self.assertEqual(res["mode"], "gemini")
+            self.assertEqual(res["model"], "gemini-3.8-flash")
             self.assertEqual(len(res["simulations"]), 1)
             self.assertEqual(len(res["proposed_actions"]), 1)
             self.assertIsNotNone(res["proposed_actions"][0]["impact_preview"])
@@ -610,7 +644,7 @@ class TestMenaraPrefaMVP(unittest.TestCase):
 
         # 2) Avec clé mais plafond journalier atteint (1/1) -> bascule offline sans appeler Gemini
         update_copilot_settings_endpoint(
-            CopilotSettingsReq(model="gemini-2.5-flash", daily_limit=1, api_key="AIzaSyQuotaTest_999999"),
+            CopilotSettingsReq(model="gemini-3.8-flash", daily_limit=1, api_key="AIzaSyQuotaTest_999999"),
             user=self.daf,
         )
         with get_conn() as conn:
