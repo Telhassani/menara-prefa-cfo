@@ -72,7 +72,10 @@ from backend.engine import (
     compute_morning_alerts,
 )
 from backend.exporters import (
+    build_default_executive_summary,
     export_cgnc_csv,
+    export_cgnc_xlsx,
+    export_conseil_pptx,
     export_loi6921_csv,
     export_pack_conseil_html,
     export_simpl_tva_csv,
@@ -303,6 +306,11 @@ class BankReconcileReq(BaseModel):
 
 class BankBulkReconcileReq(BaseModel):
     min_score: int = 90
+
+
+class ConseilPptxReq(BaseModel):
+    executive_summary: str = ""
+    stress_id: str = "ref"
 
 
 # ---------------------------------------------------------------------------
@@ -1790,6 +1798,109 @@ def download_pack_conseil(
             selected_year=year,
         )
         return HTMLResponse(html)
+
+
+@app.get("/api/export/cgnc.xlsx")
+def download_cgnc_xlsx(
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Response:
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        data = export_cgnc_xlsx(ws)
+        log_audit(conn, user, "EXPORT_XLSX", "EXPORT", {"scenario": ws["active_scenario"]["name"], "bytes": len(data)})
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_CGNC_2024_2028.xlsx"'},
+    )
+
+
+@app.get("/api/export/conseil.pptx")
+def download_conseil_pptx_get(
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Response:
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        data = export_conseil_pptx(ws)
+        log_audit(conn, user, "EXPORT_PPTX", "EXPORT", {"scenario": ws["active_scenario"]["name"], "slides": 8, "bytes": len(data)})
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_Pack_Conseil_2026.pptx"'},
+    )
+
+
+@app.post("/api/export/conseil.pptx")
+def download_conseil_pptx_post(
+    req: ConseilPptxReq,
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Response:
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user, stress_id=req.stress_id or "ref")
+        data = export_conseil_pptx(ws, executive_summary=req.executive_summary)
+        log_audit(
+            conn,
+            user,
+            "EXPORT_PPTX",
+            "EXPORT",
+            {"scenario": ws["active_scenario"]["name"], "slides": 8, "custom_summary": bool(req.executive_summary.strip()), "bytes": len(data)},
+        )
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_Pack_Conseil_2026.pptx"'},
+    )
+
+
+@app.post("/api/export/conseil/draft-summary")
+def draft_conseil_summary_api(
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        cs = get_copilot_settings(conn)
+        prompt = (
+            "Rédige en français une synthèse exécutive DAF concise pour la Slide 8 du Conseil d'Administration "
+            "de Menara Préfa Global : exactement 4 puces courtes commençant par '• ', chiffrées en MDH, "
+            "couvrant (1) CA/EBE/RN 2026P, (2) Trésorerie 13S, (3) Risques Loi 69-21 & IS 100 MDH, (4) Décision recommandée."
+        )
+        source = "deterministe"
+        summary = build_default_executive_summary(ws)
+        try:
+            if cs["provider"] == "local" and cs["has_local_config"] and cs["local_model"]:
+                res = run_local_copilot_turn(
+                    base_url=cs["local_base_url"],
+                    model=cs["local_model"],
+                    api_key=resolve_local_api_key(conn),
+                    question=prompt,
+                    ws=ws,
+                    history=[],
+                    context_tag="etats",
+                    context_note="Pack Conseil Slide 8",
+                    private_context=bool(cs["local_private_context"]),
+                )
+                if res.get("answer") and res.get("mode") != "offline":
+                    summary = res["answer"].strip()
+                    source = f"local ({cs['local_model']})"
+            elif cs["provider"] == "gemini" and cs["has_api_key"]:
+                res = run_copilot_turn(
+                    api_key=resolve_gemini_api_key(conn),
+                    model=cs["model"],
+                    question=prompt,
+                    ws=ws,
+                    history=[],
+                    context_tag="etats",
+                    context_note="Pack Conseil Slide 8",
+                )
+                if res.get("answer") and res.get("mode") != "offline":
+                    summary = res["answer"].strip()
+                    source = f"gemini ({res.get('model') or cs['model']})"
+        except Exception:
+            pass
+    return {"summary": summary, "source": source}
 
 
 # ---------------------------------------------------------------------------

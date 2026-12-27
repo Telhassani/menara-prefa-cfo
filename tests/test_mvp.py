@@ -1077,6 +1077,61 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         ws4 = delete_bank_statement_api(r_awb_dup["statement_id"], user=self.daf)
         self.assertEqual(len(ws4["bank_statements"]), 2)
 
+    def test_executive_exports_xlsx_formulas_and_pptx_8_slides(self) -> None:
+        """PR #5 : Exports exécutifs .xlsx (7 onglets + formules dynamiques) et .pptx (8 slides + synthèse DAF)."""
+        import io
+        from openpyxl import load_workbook
+        from pptx import Presentation
+        from backend.main import (
+            ConseilPptxReq,
+            download_cgnc_xlsx,
+            download_conseil_pptx_get,
+            download_conseil_pptx_post,
+            draft_conseil_summary_api,
+        )
+
+        # 1) Classeur Excel CGNC (.xlsx) -> 7 onglets et vraies formules (=SUM, =CPC!..., =Bilan!...)
+        res_x = download_cgnc_xlsx(stress_id="ref", user=self.daf)
+        self.assertEqual(res_x.status_code, 200)
+        self.assertTrue(res_x.body.startswith(b"PK\x03\x04"))
+        wb = load_workbook(io.BytesIO(res_x.body), data_only=False)
+        self.assertEqual(
+            wb.sheetnames,
+            ["Synthèse", "CPC", "Bilan", "ESG & TFR", "Trésorerie 13S", "Ratios", "Postes à Suivre"],
+        )
+        self.assertEqual(wb["Synthèse"]["C4"].value, "=CPC!D4")
+        self.assertEqual(wb["CPC"]["G4"].value, "=SUM(B4:F4)")
+        self.assertEqual(wb["CPC"]["B7"].value, "=B4-B5-B6")
+        self.assertEqual(wb["Bilan"]["B8"].value, "=SUM(B4:B7)")
+        self.assertEqual(wb["ESG & TFR"]["B6"].value, "=B4-B5")
+        self.assertEqual(wb["Ratios"]["B12"].value, "=B9+B10-B11")
+        self.assertEqual(wb["Postes à Suivre"]["B16"].value, "=SUM(B4:B15)")
+
+        # 2) Synthèse exécutive DAF (déterministe hors-ligne sans clé)
+        draft = draft_conseil_summary_api(stress_id="ref", user=self.daf)
+        self.assertIn("2026P", draft["summary"])
+        self.assertEqual(draft["source"], "deterministe")
+
+        # 3) Présentation Conseil (.pptx) GET et POST avec synthèse personnalisée -> exactement 8 slides
+        res_p_get = download_conseil_pptx_get(stress_id="ref", user=self.daf)
+        self.assertEqual(res_p_get.status_code, 200)
+        self.assertTrue(res_p_get.body.startswith(b"PK\x03\x04"))
+        prs_get = Presentation(io.BytesIO(res_p_get.body))
+        self.assertEqual(len(prs_get.slides), 8)
+
+        custom_note = "• Priorité Q1 : sécuriser 25 MDH d'escompte LCN AWB.\n• Solder 100 % des factures Loi 69-21."
+        res_p_post = download_conseil_pptx_post(
+            ConseilPptxReq(executive_summary=custom_note, stress_id="comb"),
+            user=self.daf,
+        )
+        self.assertEqual(res_p_post.status_code, 200)
+        prs_post = Presentation(io.BytesIO(res_p_post.body))
+        self.assertEqual(len(prs_post.slides), 8)
+        slide8_text = "\n".join(
+            shp.text for shp in prs_post.slides[7].shapes if getattr(shp, "has_text_frame", False)
+        )
+        self.assertIn("25 MDH d'escompte LCN AWB", slide8_text)
+
 
 if __name__ == "__main__":
     unittest.main()

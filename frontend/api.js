@@ -201,4 +201,33 @@ export const api = {
   deleteBankStatement(statementId, stressId = 'ref') {
     return this.request(`/api/banks/statements/${statementId}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
   },
+  draftConseilSummary(stressId = 'ref') {
+    return this.request(`/api/export/conseil/draft-summary?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST' });
+  },
+  async downloadBlob(path, filename, { method = 'GET', body = null } = {}) {
+    const headers = {};
+    const token = this.getToken();
+    if (token) headers['X-Auth-Token'] = token;
+    if (body) headers['Content-Type'] = 'application/json';
+    const res = await fetch(path, {
+      method,
+      credentials: 'same-origin',
+      headers,
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    if (!res.ok) {
+      let detail = `Erreur HTTP ${res.status}`;
+      try { const j = await res.json(); if (j.detail) detail = j.detail; } catch (_) {}
+      throw new Error(detail);
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
 };

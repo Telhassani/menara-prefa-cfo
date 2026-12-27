@@ -399,3 +399,652 @@ def export_pack_conseil_html(
 </body>
 </html>"""
 
+
+def _mdh_fr(v: float) -> str:
+    return f"{v / 1e6:,.1f} MDH".replace(",", " ").replace(".", ",")
+
+
+def build_default_executive_summary(ws: dict[str, Any]) -> str:
+    """Construit une synthèse exécutive DAF déterministe (Slide 8) à partir du workspace actif."""
+    m = ws["model"]
+    t25 = m["2025"]["totals"]
+    t26 = m["2026"]["totals"]
+    r26 = m["2026"]["ratios"]
+    p13_ref = ws["plan13_ref"]
+    sc_name = ws["active_scenario"]["name"]
+    ca_var = ((t26["ca"] - t25["ca"]) / max(1.0, t25["ca"])) * 100.0
+    unpaid69 = [w for w in ws.get("week_schedule", []) if w.get("is_loi69") and not w.get("is_paid")]
+    exp69 = sum(float(w.get("montant") or 0.0) for w in unpaid69)
+    closed_cnt = sum(1 for c in ws.get("monthly_closes", []) if c.get("status") == "CLOSED")
+
+    lines = [
+        f"• Trajectoire {sc_name} 2026P : CA HT de {_mdh_fr(t26['ca'])} ({ca_var:+.1f} % vs 2025R), EBE de {_mdh_fr(t26['ebe'])} (marge {r26['margeEBE']:.1f} %) et Résultat Net de {_mdh_fr(t26['rn'])}.",
+        f"• Trésorerie 13 Semaines : point bas à {_mdh_fr(p13_ref['lowCash'])} ({p13_ref['lowWeek']}) et clôture S13 à {_mdh_fr(p13_ref['closeEnd'])}, sécurisés par les lignes AWB / BCP ({_mdh_fr(ws['active_scenario']['h13s'].get('ligneBancaire', 45e6))}).",
+        f"• Conformité Maroc (LF 50-25 & Loi 69-21) : RNF 2026P à {_mdh_fr(t26['rnf'])} (taux IS {int(t26['tauxIS'] * 100)} %), {len(unpaid69)} facture(s) Loi 69-21 ouverte(s) S1 ({_mdh_fr(exp69)}).",
+        f"• Gouvernance & priorités : {closed_cnt}/12 clôtures mensuelles figées, DSO à {round(r26['dso'])} j / CCC à {round(r26['ccc'])} j — priorité au recouvrement BTP et au rapprochement quotidien AWB/BCP.",
+    ]
+    return "\n".join(lines).replace(".", ",")
+
+
+def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
+    """Génère un classeur Excel CGNC professionnel (7 onglets) avec formules Excel dynamiques (=SUM, marges, TFR)."""
+    from openpyxl import Workbook
+    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+    from openpyxl.utils import get_column_letter
+
+    wb = Workbook()
+    model = ws["model"]
+    p13 = ws["plan13_ref"]
+    sc_name = ws["active_scenario"]["name"]
+    recu_tva = ws["recu"]["tva"]
+    recu_paie = ws["recu"]["paie"]
+
+    navy_fill = PatternFill("solid", fgColor="0F3D5E")
+    sub_fill = PatternFill("solid", fgColor="EBF2F7")
+    tot_fill = PatternFill("solid", fgColor="DBEAFE")
+    title_font = Font(name="Calibri", size=13, bold=True, color="FFFFFF")
+    hdr_font = Font(name="Calibri", size=10, bold=True, color="FFFFFF")
+    sec_font = Font(name="Calibri", size=10, bold=True, color="0F3D5E")
+    bold_font = Font(name="Calibri", size=10, bold=True, color="0F172A")
+    reg_font = Font(name="Calibri", size=10, color="1E293B")
+    thin = Side(border_style="thin", color="CBD5E1")
+    border = Border(left=thin, right=thin, top=thin, bottom=thin)
+
+    fmt_mad = "#,##0"
+    fmt_pct = "0.0%"
+    fmt_days = '0" j"'
+    fmt_x = '0.00"x"'
+
+    def _style_sheet(sheet, title: str, headers: list[str]) -> None:
+        sheet.views.sheetView[0].showGridLines = True
+        sheet.merge_cells(start_row=1, start_column=1, end_row=1, end_column=len(headers))
+        c1 = sheet.cell(row=1, column=1, value=title)
+        c1.font = title_font
+        c1.fill = navy_fill
+        c1.alignment = Alignment(horizontal="left", vertical="center", indent=1)
+        sheet.row_dimensions[1].height = 26
+
+        for ci, h in enumerate(headers, start=1):
+            cell = sheet.cell(row=3, column=ci, value=h)
+            cell.font = hdr_font
+            cell.fill = navy_fill
+            cell.alignment = Alignment(horizontal="left" if ci == 1 else "right", vertical="center")
+            cell.border = border
+        sheet.row_dimensions[3].height = 20
+        sheet.freeze_panes = "B4"
+
+    def _autofit(sheet) -> None:
+        for col in sheet.columns:
+            col_idx = col[0].column
+            max_len = 12
+            for cell in col:
+                if cell.row == 1:
+                    continue
+                val = str(cell.value or "")
+                if val.startswith("="):
+                    val = "123 456 789"
+                max_len = max(max_len, min(46, len(val) + 3))
+            sheet.column_dimensions[get_column_letter(col_idx)].width = max_len
+
+    yr_headers = [f"{y}{'R' if y <= 2025 else 'P'}" for y in YEARS]
+
+    # 1) Onglet Synthèse
+    ws_syn = wb.active
+    ws_syn.title = "Synthèse"
+    _style_sheet(
+        ws_syn,
+        f"MENARA PRÉFA GLOBAL — SYNTHÈSE EXÉCUTIVE ({sc_name} · MAD)",
+        ["Indicateur Clé (Formules dynamiques)", "2025R", "2026P", "Variation", "Référence"],
+    )
+    syn_rows = [
+        ("Chiffre d'affaires HT (712)", "=CPC!C4", "=CPC!D4", "=IF(B4=0,0,(C4-B4)/B4)", "CPC", fmt_mad, fmt_pct),
+        ("Valeur Ajoutée (VA)", "=CPC!C7", "=CPC!D7", "=IF(B5=0,0,(C5-B5)/B5)", "CPC", fmt_mad, fmt_pct),
+        ("Excédent Brut d'Exploitation (EBE)", "=CPC!C9", "=CPC!D9", "=IF(B6=0,0,(C6-B6)/B6)", "CPC", fmt_mad, fmt_pct),
+        ("Marge EBE (%)", "=Ratios!C4", "=Ratios!D4", "=C7-B7", "Ratios", fmt_pct, fmt_pct),
+        ("Résultat Net (RN)", "=CPC!C14", "=CPC!D14", "=IF(B8=0,0,(C8-B8)/B8)", "CPC", fmt_mad, fmt_pct),
+        ("Total Actif Net", "=Bilan!C8", "=Bilan!D8", "=IF(B9=0,0,(C9-B9)/B9)", "Bilan", fmt_mad, fmt_pct),
+        ("Capitaux Propres (Cl. 11)", "=Bilan!C10", "=Bilan!D10", "=IF(B10=0,0,(C10-B10)/B10)", "Bilan", fmt_mad, fmt_pct),
+        ("Trésorerie Nette (TFR)", "='ESG & TFR'!C6", "='ESG & TFR'!D6", "=C11-B11", "ESG & TFR", fmt_mad, fmt_mad),
+        ("Point Bas Trésorerie 13S", p13["openInit"], p13["lowCash"], "=C12-B12", f"Semaine {p13['lowWeek']}", fmt_mad, fmt_mad),
+    ]
+    for r_idx, (lbl, f25, f26, fvar, ref_txt, nfmt, vfmt) in enumerate(syn_rows, start=4):
+        ws_syn.cell(row=r_idx, column=1, value=lbl).font = bold_font if r_idx in (4, 6, 8, 11) else reg_font
+        c25 = ws_syn.cell(row=r_idx, column=2, value=f25)
+        c26 = ws_syn.cell(row=r_idx, column=3, value=f26)
+        cv = ws_syn.cell(row=r_idx, column=4, value=fvar)
+        cr = ws_syn.cell(row=r_idx, column=5, value=ref_txt)
+        c25.number_format = nfmt
+        c26.number_format = nfmt
+        cv.number_format = vfmt
+        for ci, c in enumerate((ws_syn.cell(row=r_idx, column=1), c25, c26, cv, cr), start=1):
+            c.border = border
+            if ci > 1 and ci < 5:
+                c.alignment = Alignment(horizontal="right")
+    _autofit(ws_syn)
+
+    # 2) Onglet CPC (avec formules VA, EBE, EBIT, RN et Cumul 5 ans)
+    ws_cpc = wb.create_sheet("CPC")
+    _style_sheet(ws_cpc, f"COMPTE DE PRODUITS ET CHARGES (CPC CGNC — {sc_name} · MAD)", ["Poste CPC"] + yr_headers + ["Cumul 5 ans"])
+    cpc_spec = [
+        (4, "712 · Chiffre d'affaires HT", lambda t: t["ca"], False),
+        (5, "612 · Achats consommés matières", lambda t: t["achats"], False),
+        (6, "613/614 · Autres charges externes", lambda t: t["externes"], False),
+        (7, "VALEUR AJOUTÉE (VA)", "FORMULA_VA", True),
+        (8, "617 · Charges de personnel", lambda t: t["personnel"], False),
+        (9, "EXCÉDENT BRUT D'EXPLOITATION (EBE)", "FORMULA_EBE", True),
+        (10, "619 · Dotations aux amortissements (DEA)", lambda t: max(0.0, t["ebe"] - t["rex"]), False),
+        (11, "RÉSULTAT D'EXPLOITATION (EBIT)", "FORMULA_EBIT", True),
+        (12, "631 · Charges financières nettes", lambda t: max(0.0, t["rex"] - t["rn"] - t["is"]), False),
+        (13, "670 · Impôts sur les résultats (IS + CSS)", lambda t: t["is"], False),
+        (14, "RÉSULTAT NET DE L'EXERCICE", "FORMULA_RN", True),
+    ]
+    for r_idx, lbl, getter, is_tot in cpc_spec:
+        c0 = ws_cpc.cell(row=r_idx, column=1, value=lbl)
+        c0.font = bold_font if is_tot else reg_font
+        c0.border = border
+        if is_tot:
+            c0.fill = tot_fill if r_idx in (9, 14) else sub_fill
+        for yi, y in enumerate(YEARS, start=2):
+            col_l = get_column_letter(yi)
+            if getter == "FORMULA_VA":
+                val: Any = f"={col_l}4-{col_l}5-{col_l}6"
+            elif getter == "FORMULA_EBE":
+                val = f"={col_l}7-{col_l}8"
+            elif getter == "FORMULA_EBIT":
+                val = f"={col_l}9-{col_l}10"
+            elif getter == "FORMULA_RN":
+                val = f"={col_l}11-{col_l}12-{col_l}13"
+            else:
+                val = round(float(getter(model[str(y)]["totals"])), 2)
+            cell = ws_cpc.cell(row=r_idx, column=yi, value=val)
+            cell.number_format = fmt_mad
+            cell.font = bold_font if is_tot else reg_font
+            cell.border = border
+            cell.alignment = Alignment(horizontal="right")
+            if is_tot:
+                cell.fill = tot_fill if r_idx in (9, 14) else sub_fill
+        csum = ws_cpc.cell(row=r_idx, column=7, value=f"=SUM(B{r_idx}:F{r_idx})")
+        csum.number_format = fmt_mad
+        csum.font = bold_font
+        csum.border = border
+        csum.alignment = Alignment(horizontal="right")
+        csum.fill = tot_fill if is_tot else sub_fill
+    _autofit(ws_cpc)
+
+    # 3) Onglet Bilan (avec formules Total Actif, Total Passif, Écart)
+    ws_bil = wb.create_sheet("Bilan")
+    _style_sheet(ws_bil, f"BILAN CGNC SYNTHÉTIQUE ({sc_name} · MAD)", ["Rubrique Bilan"] + yr_headers)
+    bil_spec = [
+        (4, "Actif Immobilisé Net (Cl. 2)", lambda t: t["immobNet"], False),
+        (5, "Stocks & En-cours (Cl. 31)", lambda t: t["stocks"], False),
+        (6, "Clients & Créances (Cl. 34)", lambda t: t["clients"], False),
+        (7, "Trésorerie-Actif (Cl. 51)", lambda t: t["tnActif"], False),
+        (8, "TOTAL ACTIF NET", "SUM_ACTIF", True),
+        (9, "PASSIF — Financement & Dettes", None, True),
+        (10, "Capitaux Propres (Cl. 11)", lambda t: t["cp"], False),
+        (11, "Dettes de Financement (Cl. 14)", lambda t: t["dettesFin"], False),
+        (12, "Passif Circulant & Fournisseurs (Cl. 44)", lambda t: max(0.0, t["totalActif"] - t["cp"] - t["dettesFin"]), False),
+        (13, "TOTAL PASSIF", "SUM_PASSIF", True),
+        (14, "Contrôle Équilibre (Actif − Passif)", "DIFF_AP", True),
+    ]
+    for r_idx, lbl, getter, is_tot in bil_spec:
+        c0 = ws_bil.cell(row=r_idx, column=1, value=lbl)
+        c0.font = sec_font if getter is None else (bold_font if is_tot else reg_font)
+        c0.border = border
+        if is_tot:
+            c0.fill = tot_fill if r_idx in (8, 13) else sub_fill
+        if getter is None:
+            continue
+        for yi, y in enumerate(YEARS, start=2):
+            col_l = get_column_letter(yi)
+            if getter == "SUM_ACTIF":
+                val = f"=SUM({col_l}4:{col_l}7)"
+            elif getter == "SUM_PASSIF":
+                val = f"=SUM({col_l}10:{col_l}12)"
+            elif getter == "DIFF_AP":
+                val = f"={col_l}8-{col_l}13"
+            else:
+                val = round(float(getter(model[str(y)]["totals"])), 2)
+            cell = ws_bil.cell(row=r_idx, column=yi, value=val)
+            cell.number_format = fmt_mad
+            cell.font = bold_font if is_tot else reg_font
+            cell.border = border
+            cell.alignment = Alignment(horizontal="right")
+            if is_tot:
+                cell.fill = tot_fill if r_idx in (8, 13) else sub_fill
+    _autofit(ws_bil)
+
+    # 4) Onglet ESG & TFR
+    ws_tfr = wb.create_sheet("ESG & TFR")
+    _style_sheet(ws_tfr, "TABLEAU DE FINANCEMENT & ÉQUILIBRE FINANCIER (TFR · MAD)", ["Agrégat TFR"] + yr_headers)
+    tfr_rows = [
+        (4, "Fonds de Roulement Fonctionnel (FR = CP + Dettes Fin − Immo Net)", lambda col: f"=Bilan!{col}10+Bilan!{col}11-Bilan!{col}4", False),
+        (5, "Besoin de Financement Global (BFG = Stocks + Clients − Passif Circ.)", lambda col: f"=Bilan!{col}5+Bilan!{col}6-Bilan!{col}12", False),
+        (6, "Trésorerie Nette (TN = FR − BFG)", lambda col: f"={col}4-{col}5", True),
+        (7, "Contrôle vs Bilan Trésorerie-Actif", lambda col: f"={col}6-Bilan!{col}7", False),
+    ]
+    for r_idx, lbl, formula_fn, is_tot in tfr_rows:
+        c0 = ws_tfr.cell(row=r_idx, column=1, value=lbl)
+        c0.font = bold_font if is_tot else reg_font
+        c0.border = border
+        if is_tot:
+            c0.fill = tot_fill
+        for yi in range(2, 2 + len(YEARS)):
+            col_l = get_column_letter(yi)
+            cell = ws_tfr.cell(row=r_idx, column=yi, value=formula_fn(col_l))
+            cell.number_format = fmt_mad
+            cell.font = bold_font if is_tot else reg_font
+            cell.border = border
+            cell.alignment = Alignment(horizontal="right")
+            if is_tot:
+                cell.fill = tot_fill
+    _autofit(ws_tfr)
+
+    # 5) Onglet Trésorerie 13S
+    ws_13 = wb.create_sheet("Trésorerie 13S")
+    rows13 = p13["rows"]
+    _style_sheet(ws_13, "PLAN DIRECT DE TRÉSORERIE 13 SEMAINES (MAD)", ["Flux 13S"] + [w["id"] for w in rows13] + ["Total / Min"])
+    spec_13 = [
+        (4, "Solde d'ouverture", lambda w: w["open"], False),
+        (5, "Total Encaissements (+)", lambda w: w["totEnc"], False),
+        (6, "Total Décaissements (−)", lambda w: abs(w["totDec"]), False),
+        (7, "Variation nette hebdomadaire", "VAR", True),
+        (8, "Trésorerie de clôture", "CLOSE", True),
+        (9, "Liquidité disponible (incl. lignes AWB/BCP)", lambda w: w["liqDisp"], False),
+    ]
+    for r_idx, lbl, getter, is_tot in spec_13:
+        c0 = ws_13.cell(row=r_idx, column=1, value=lbl)
+        c0.font = bold_font if is_tot else reg_font
+        c0.border = border
+        if is_tot:
+            c0.fill = tot_fill if r_idx == 8 else sub_fill
+        for wi, w in enumerate(rows13, start=2):
+            col_l = get_column_letter(wi)
+            if getter == "VAR":
+                val = f"={col_l}5-{col_l}6"
+            elif getter == "CLOSE":
+                val = f"={col_l}4+{col_l}7"
+            else:
+                val = round(float(getter(w)), 2)
+            cell = ws_13.cell(row=r_idx, column=wi, value=val)
+            cell.number_format = fmt_mad
+            cell.font = bold_font if is_tot else reg_font
+            cell.border = border
+            cell.alignment = Alignment(horizontal="right")
+            if is_tot:
+                cell.fill = tot_fill if r_idx == 8 else sub_fill
+        last_col = len(rows13) + 2
+        if r_idx in (5, 6, 7):
+            tot_f = f"=SUM(B{r_idx}:N{r_idx})"
+        elif r_idx in (8, 9):
+            tot_f = f"=MIN(B{r_idx}:N{r_idx})"
+        else:
+            tot_f = "=B4"
+        ct = ws_13.cell(row=r_idx, column=last_col, value=tot_f)
+        ct.number_format = fmt_mad
+        ct.font = bold_font
+        ct.border = border
+        ct.fill = sub_fill
+        ct.alignment = Alignment(horizontal="right")
+    _autofit(ws_13)
+
+    # 6) Onglet Ratios
+    ws_rat = wb.create_sheet("Ratios")
+    _style_sheet(ws_rat, f"RATIOS FINANCIERS & CYCLE BFR ({sc_name})", ["Ratio DAF"] + yr_headers)
+    rat_spec = [
+        (4, "Marge EBE (%)", lambda col, y: f"=IF(CPC!{col}4=0,0,CPC!{col}9/CPC!{col}4)", fmt_pct),
+        (5, "Marge Nette (%)", lambda col, y: f"=IF(CPC!{col}4=0,0,CPC!{col}14/CPC!{col}4)", fmt_pct),
+        (6, "ROE — Rentabilité Capitaux Propres (%)", lambda col, y: f"=IF(Bilan!{col}10=0,0,CPC!{col}14/Bilan!{col}10)", fmt_pct),
+        (7, "ROCE (%)", lambda col, y: round(model[str(y)]["ratios"]["roce"] / 100.0, 4), fmt_pct),
+        (8, "Levier Dette Nette / EBE (x)", lambda col, y: round(model[str(y)]["ratios"]["levier"], 2), fmt_x),
+        (9, "DSO Clients (jours)", lambda col, y: round(model[str(y)]["ratios"]["dso"], 1), fmt_days),
+        (10, "DIO Stocks (jours)", lambda col, y: round(model[str(y)]["ratios"]["dio"], 1), fmt_days),
+        (11, "DPO Fournisseurs (jours)", lambda col, y: round(model[str(y)]["ratios"]["dpo"], 1), fmt_days),
+        (12, "Cycle Conversion Cash CCC (DSO + DIO − DPO)", lambda col, y: f"={col}9+{col}10-{col}11", fmt_days),
+    ]
+    for r_idx, lbl, fn, nfmt in rat_spec:
+        c0 = ws_rat.cell(row=r_idx, column=1, value=lbl)
+        c0.font = bold_font if r_idx in (4, 5, 12) else reg_font
+        c0.border = border
+        for yi, y in enumerate(YEARS, start=2):
+            col_l = get_column_letter(yi)
+            cell = ws_rat.cell(row=r_idx, column=yi, value=fn(col_l, y))
+            cell.number_format = nfmt
+            cell.font = bold_font if r_idx in (4, 5, 12) else reg_font
+            cell.border = border
+            cell.alignment = Alignment(horizontal="right")
+    _autofit(ws_rat)
+
+    # 7) Onglet Postes à Suivre (TVA SIMPL & Paie/CNSS 2026)
+    ws_pos = wb.create_sheet("Postes à Suivre")
+    _style_sheet(
+        ws_pos,
+        "POSTES À SUIVRE 2026 — TVA SIMPL & PAIE / CNSS (MAD)",
+        ["Mois 2026", "TVA Projetée", "TVA Reçue (SIMPL)", "Écart TVA", "Paie Brut Projetée", "Reçu Paie / CNSS"],
+    )
+    for idx, m_obj in enumerate(model["2026"]["months"]):
+        r_idx = 4 + idx
+        rv_tva = recu_tva[idx] if idx < len(recu_tva) else None
+        rv_paie = recu_paie[idx] if idx < len(recu_paie) else None
+        ws_pos.cell(row=r_idx, column=1, value=MONTHS_FR[idx]).font = reg_font
+        ws_pos.cell(row=r_idx, column=2, value=round(m_obj["tvaNette"], 2)).number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=3, value=round(rv_tva, 2) if rv_tva is not None else 0).number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=4, value=f"=C{r_idx}-B{r_idx}").number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=5, value=round(m_obj["brut"], 2)).number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=6, value=round(rv_paie, 2) if rv_paie is not None else 0).number_format = fmt_mad
+        for ci in range(1, 7):
+            ws_pos.cell(row=r_idx, column=ci).border = border
+            if ci > 1:
+                ws_pos.cell(row=r_idx, column=ci).alignment = Alignment(horizontal="right")
+    r_tot = 16
+    ws_pos.cell(row=r_tot, column=1, value="TOTAL 2026").font = bold_font
+    for ci in range(2, 7):
+        col_l = get_column_letter(ci)
+        ct = ws_pos.cell(row=r_tot, column=ci, value=f"=SUM({col_l}4:{col_l}15)")
+        ct.number_format = fmt_mad
+        ct.font = bold_font
+        ct.fill = tot_fill
+        ct.border = border
+        ct.alignment = Alignment(horizontal="right")
+    ws_pos.cell(row=r_tot, column=1).fill = tot_fill
+    ws_pos.cell(row=r_tot, column=1).border = border
+    _autofit(ws_pos)
+
+    out = io.BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def export_conseil_pptx(ws: dict[str, Any], executive_summary: str = "") -> bytes:
+    """Génère une présentation PowerPoint exécutive de 8 slides (16:9) pour le Conseil d'Administration Menara Holding."""
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank = prs.slide_layouts[6]
+
+    NAVY = RGBColor(0x0F, 0x3D, 0x5E)
+    DARK = RGBColor(0x0F, 0x17, 0x2A)
+    MUTED = RGBColor(0x47, 0x55, 0x69)
+    BG = RGBColor(0xF8, 0xFA, 0xFC)
+    WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+    BORDER = RGBColor(0xCB, 0xD5, 0xE1)
+    EMERALD = RGBColor(0x05, 0x96, 0x69)
+    AMBER = RGBColor(0xD9, 0x77, 0x06)
+    CRIMSON = RGBColor(0xDC, 0x26, 0x26)
+
+    model = ws["model"]
+    t25 = model["2025"]["totals"]
+    t26 = model["2026"]["totals"]
+    r26 = model["2026"]["ratios"]
+    p13_ref = ws["plan13_ref"]
+    p13_comb = ws["plan13"]
+    sc_name = ws["active_scenario"]["name"]
+    daily = ws["daily"]
+    h13s = ws["active_scenario"]["h13s"]
+    summary_text = (executive_summary or "").strip() or build_default_executive_summary(ws)
+
+    def _bg(slide, color=BG):
+        fill = slide.background.fill
+        fill.solid()
+        fill.fore_color.rgb = color
+
+    def _header(slide, num: int, title: str, subtitle: str):
+        _bg(slide, BG)
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(1.05))
+        bar.fill.solid()
+        bar.fill.fore_color.rgb = NAVY
+        bar.line.fill.background()
+        tb = slide.shapes.add_textbox(Inches(0.6), Inches(0.18), Inches(10.5), Inches(0.75))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = title
+        p.font.size = Pt(22)
+        p.font.bold = True
+        p.font.color.rgb = WHITE
+        p2 = tf.add_paragraph()
+        p2.text = subtitle
+        p2.font.size = Pt(11)
+        p2.font.color.rgb = RGBColor(0xCB, 0xD5, 0xE1)
+
+        foot = slide.shapes.add_textbox(Inches(0.6), Inches(7.08), Inches(12.1), Inches(0.3))
+        fp = foot.text_frame.paragraphs[0]
+        fp.text = f"Menara Préfa Global (Menara Holding · Marrakech) — Pack Conseil · Scénario {sc_name}   |   Slide {num}/8"
+        fp.font.size = Pt(9.5)
+        fp.font.color.rgb = MUTED
+
+    def _card(slide, x, y, w, h, title, big_val, sub, accent=NAVY):
+        shp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+        shp.fill.solid()
+        shp.fill.fore_color.rgb = WHITE
+        shp.line.color.rgb = BORDER
+        shp.line.width = Pt(1)
+        stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(0.08))
+        stripe.fill.solid()
+        stripe.fill.fore_color.rgb = accent
+        stripe.line.fill.background()
+        tb = slide.shapes.add_textbox(Inches(x + 0.22), Inches(y + 0.2), Inches(w - 0.44), Inches(h - 0.3))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p1 = tf.paragraphs[0]
+        p1.text = title
+        p1.font.size = Pt(11.5)
+        p1.font.bold = True
+        p1.font.color.rgb = MUTED
+        p2 = tf.add_paragraph()
+        p2.text = big_val
+        p2.font.size = Pt(26)
+        p2.font.bold = True
+        p2.font.color.rgb = DARK
+        p2.space_before = Pt(6)
+        p3 = tf.add_paragraph()
+        p3.text = sub
+        p3.font.size = Pt(10.5)
+        p3.font.color.rgb = accent
+        p3.space_before = Pt(6)
+
+    def _bullets_box(slide, x, y, w, h, heading: str, items: list[str], accent=NAVY):
+        shp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+        shp.fill.solid()
+        shp.fill.fore_color.rgb = WHITE
+        shp.line.color.rgb = BORDER
+        tb = slide.shapes.add_textbox(Inches(x + 0.25), Inches(y + 0.2), Inches(w - 0.5), Inches(h - 0.35))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        ph = tf.paragraphs[0]
+        ph.text = heading
+        ph.font.size = Pt(14)
+        ph.font.bold = True
+        ph.font.color.rgb = accent
+        for it in items:
+            p = tf.add_paragraph()
+            p.text = it
+            p.font.size = Pt(12)
+            p.font.color.rgb = DARK
+            p.space_before = Pt(8)
+
+    # SLIDE 1 — COUVERTURE
+    s1 = prs.slides.add_slide(blank)
+    _bg(s1, NAVY)
+    badge = s1.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(0.8), Inches(1.1), Inches(3.2), Inches(0.45))
+    badge.fill.solid()
+    badge.fill.fore_color.rgb = AMBER
+    badge.line.fill.background()
+    bp = badge.text_frame.paragraphs[0]
+    bp.text = "MENARA HOLDING · MARRAKECH"
+    bp.font.size = Pt(11)
+    bp.font.bold = True
+    bp.font.color.rgb = WHITE
+    bp.alignment = PP_ALIGN.CENTER
+
+    tb1 = s1.shapes.add_textbox(Inches(0.8), Inches(1.9), Inches(11.5), Inches(2.6))
+    tf1 = tb1.text_frame
+    tf1.word_wrap = True
+    p = tf1.paragraphs[0]
+    p.text = "Menara Préfa Global"
+    p.font.size = Pt(44)
+    p.font.bold = True
+    p.font.color.rgb = WHITE
+    p2 = tf1.add_paragraph()
+    p2.text = "Pack Conseil d'Administration — Pilotage Financier CGNC v2"
+    p2.font.size = Pt(22)
+    p2.font.color.rgb = RGBColor(0xE2, 0xE8, 0xF0)
+    p2.space_before = Pt(10)
+    p3 = tf1.add_paragraph()
+    p3.text = f"Scénario actif : {sc_name}   ·   Horizon 2024R–2028P & Trésorerie 13 Semaines"
+    p3.font.size = Pt(14)
+    p3.font.color.rgb = RGBColor(0x94, 0xA3, 0xB8)
+    p3.space_before = Pt(18)
+
+    # SLIDE 2 — KPIs EXÉCUTIFS 2026P
+    s2 = prs.slides.add_slide(blank)
+    _header(s2, 2, "KPIs Exécutifs 2026P", f"Performance projetée vs 2025R — Scénario {sc_name}")
+    ca_pct = ((t26["ca"] - t25["ca"]) / max(1.0, t25["ca"])) * 100.0
+    _card(s2, 0.6, 1.4, 5.9, 2.35, "Chiffre d'Affaires HT 2026P", _mdh_fr(t26["ca"]), f"{ca_pct:+.1f} % vs 2025R ({_mdh_fr(t25['ca'])})".replace(".", ","), NAVY)
+    _card(s2, 6.8, 1.4, 5.9, 2.35, "Excédent Brut d'Exploitation (EBE)", _mdh_fr(t26["ebe"]), f"Marge EBE : {r26['margeEBE']:.1f} % · VA : {_mdh_fr(t26['va'])}".replace(".", ","), EMERALD)
+    _card(s2, 0.6, 4.1, 5.9, 2.35, "Résultat Net 2026P", _mdh_fr(t26["rn"]), f"Marge nette : {r26['margeNette']:.1f} % · ROE : {r26['roe']:.1f} %".replace(".", ","), NAVY)
+    _card(s2, 6.8, 4.1, 5.9, 2.35, f"Point Bas Trésorerie 13S ({p13_ref['lowWeek']})", _mdh_fr(p13_ref["lowCash"]), f"Clôture S13 : {_mdh_fr(p13_ref['closeEnd'])} · Plancher : {_mdh_fr(h13s['plancher'])}", EMERALD if p13_ref["lowCash"] >= h13s["plancher"] else CRIMSON)
+
+    # SLIDE 3 — CPC & TRAJECTOIRE 2024R-2028P
+    s3 = prs.slides.add_slide(blank)
+    _header(s3, 3, "CPC & Trajectoire de Marges (2024R–2028P)", "Évolution pluriannuelle des soldes intermédiaires de gestion (MDH)")
+    tbl_rows = [
+        ("Chiffre d'affaires HT", [ _mdh_fr(model[str(y)]["totals"]["ca"]) for y in YEARS ]),
+        ("Valeur Ajoutée (VA)", [ _mdh_fr(model[str(y)]["totals"]["va"]) for y in YEARS ]),
+        ("EBE", [ _mdh_fr(model[str(y)]["totals"]["ebe"]) for y in YEARS ]),
+        ("Marge EBE (%)", [ f"{model[str(y)]['ratios']['margeEBE']:.1f} %".replace(".", ",") for y in YEARS ]),
+        ("Résultat d'Exploitation (EBIT)", [ _mdh_fr(model[str(y)]["totals"]["rex"]) for y in YEARS ]),
+        ("IS + CSS (LF 50-25)", [ _mdh_fr(model[str(y)]["totals"]["is"]) for y in YEARS ]),
+        ("Résultat Net", [ _mdh_fr(model[str(y)]["totals"]["rn"]) for y in YEARS ]),
+        ("Marge Nette (%)", [ f"{model[str(y)]['ratios']['margeNette']:.1f} %".replace(".", ",") for y in YEARS ]),
+    ]
+    tbl_shape = s3.shapes.add_table(len(tbl_rows) + 1, 6, Inches(0.6), Inches(1.4), Inches(12.1), Inches(5.1))
+    tbl = tbl_shape.table
+    tbl.columns[0].width = Inches(3.85)
+    for ci in range(1, 6):
+        tbl.columns[ci].width = Inches(1.65)
+    hdrs = ["Agrégat CGNC"] + [f"{y}{'R' if y <= 2025 else 'P'}" for y in YEARS]
+    for ci, h in enumerate(hdrs):
+        c = tbl.cell(0, ci)
+        c.text = h
+        c.fill.solid()
+        c.fill.fore_color.rgb = NAVY
+        p = c.text_frame.paragraphs[0]
+        p.font.size = Pt(11.5)
+        p.font.bold = True
+        p.font.color.rgb = WHITE
+        p.alignment = PP_ALIGN.LEFT if ci == 0 else PP_ALIGN.RIGHT
+    for ri, (lbl, vals) in enumerate(tbl_rows, start=1):
+        is_hi = ri in (1, 3, 7)
+        for ci, v in enumerate([lbl] + vals):
+            c = tbl.cell(ri, ci)
+            c.text = v
+            c.fill.solid()
+            c.fill.fore_color.rgb = RGBColor(0xEB, 0xF2, 0xF7) if is_hi else WHITE
+            p = c.text_frame.paragraphs[0]
+            p.font.size = Pt(11)
+            p.font.bold = is_hi
+            p.font.color.rgb = DARK
+            p.alignment = PP_ALIGN.LEFT if ci == 0 else PP_ALIGN.RIGHT
+
+    # SLIDE 4 — BILAN, BFR & RATIOS CLÉS
+    s4 = prs.slides.add_slide(blank)
+    _header(s4, 4, "Structure Bilancielle, BFR & Ratios Clés 2026P", "Équilibre FR / BFG / Trésorerie Nette et cycle de conversion cash")
+    _card(s4, 0.6, 1.4, 3.85, 2.0, "Fonds de Roulement (FR)", _mdh_fr(t26["fr"]), f"Capitaux Propres : {_mdh_fr(t26['cp'])}", NAVY)
+    _card(s4, 4.72, 1.4, 3.85, 2.0, "Besoin Financement Global (BFG)", _mdh_fr(t26["bfg"]), f"Clients : {_mdh_fr(t26['clients'])} · Stocks : {_mdh_fr(t26['stocks'])}", AMBER)
+    _card(s4, 8.85, 1.4, 3.85, 2.0, "Trésorerie Nette (TN)", _mdh_fr(t26["tn"]), f"Écart TFR : {abs(t26['tfrCheck']):.2f} DH", EMERALD)
+    _bullets_box(
+        s4, 0.6, 3.75, 12.1, 2.95,
+        "Ratios Opérationnels & Solvabilité 2026P",
+        [
+            f"• Cycle de Conversion Cash (CCC) : {round(r26['ccc'])} jours (DSO Clients {round(r26['dso'])} j + DIO Stocks {round(r26['dio'])} j − DPO Fournisseurs {round(r26['dpo'])} j).",
+            f"• Rentabilité financière : ROE à {r26['roe']:.1f} % et ROCE à {r26['roce']:.1f} %.".replace(".", ","),
+            f"• Solvabilité & Levier : Dette Nette / EBE à {r26['levier']:.2f}x — Dettes financières {_mdh_fr(t26['dettesFin'])}.".replace(".", ","),
+        ],
+    )
+
+    # SLIDE 5 — TRÉSORERIE 13S & STRESS TESTS
+    s5 = prs.slides.add_slide(blank)
+    _header(s5, 5, "Trésorerie 13 Semaines & Stress Tests", "Résilience cash AWB / BCP et couverture des pics d'échéances")
+    _card(s5, 0.6, 1.4, 3.85, 2.1, "Position Matinale AWB + BCP", _mdh_fr(daily["awb_matin"] + daily["bcp_matin"]), f"AWB {_mdh_fr(daily['awb_matin'])} · BCP {_mdh_fr(daily['bcp_matin'])}", NAVY)
+    _card(s5, 4.72, 1.4, 3.85, 2.1, f"Point Bas Référence ({p13_ref['lowWeek']})", _mdh_fr(p13_ref["lowCash"]), f"Plancher DAF : {_mdh_fr(h13s['plancher'])}", EMERALD if p13_ref["lowCash"] >= h13s["plancher"] else CRIMSON)
+    _card(s5, 8.85, 1.4, 3.85, 2.1, f"Stress Actif ({p13_comb['stressName']})", _mdh_fr(p13_comb["lowCash"]), f"Besoin LCN max : +{_mdh_fr(p13_comb['maxBesoin'])}", AMBER)
+    _bullets_box(
+        s5, 0.6, 3.85, 12.1, 2.85,
+        "Dispositif Bancaire & Couverture de Liquidité",
+        [
+            f"• Lignes confirmées AWB & BCP mobilisables : {_mdh_fr(h13s['ligneBancaire'])} (facilité de caisse + plafond escompte LCN).",
+            f"• Liquidité minimale sur 13 semaines (incl. lignes) : {_mdh_fr(min(w['liqDisp'] for w in p13_ref['rows']))}.",
+            f"• Contrôle roll-forward 13S : écart maximal de {p13_ref['rfMaxErr']:.2f} DH (100 % exact).".replace(".", ","),
+        ],
+    )
+
+    # SLIDE 6 — RISQUES FISCAUX & RÉGLEMENTAIRES MAROC
+    s6 = prs.slides.add_slide(blank)
+    _header(s6, 6, "Conformité Fiscale & Réglementaire (Maroc)", "Loi 69-21, IS / CSS (LF 50-25), TVA SIMPL & CNSS Damancom")
+    unpaid69 = [w for w in ws.get("week_schedule", []) if w.get("is_loi69") and not w.get("is_paid")]
+    exp69 = sum(float(w.get("montant") or 0.0) for w in unpaid69)
+    r_tva = sum(1 for x in ws["recu"]["tva"] if x is not None)
+    r_paie = sum(1 for x in ws["recu"]["paie"] if x is not None)
+    _bullets_box(
+        s6, 0.6, 1.4, 5.9, 5.2,
+        "Loi 69-21 & Impôt sur les Sociétés (LF 50-25)",
+        [
+            f"• Loi 69-21 (délais 60 j / 120 j) : {len(unpaid69)} facture(s) ouverte(s) cette semaine pour {_mdh_fr(exp69)}.",
+            f"• Amende potentielle estimée si retard : {_mdh_fr(exp69 * 0.0385)}.",
+            f"• Seuil IS 100 MDH : RNF 2026P à {_mdh_fr(t26['rnf'])} → taux applicable {int(t26['tauxIS'] * 100)} %.",
+            f"• Charge fiscale 2026P : IS Dû {_mdh_fr(t26['isDu'])} + CSS {_mdh_fr(t26['css'])}.",
+        ],
+        accent=CRIMSON if unpaid69 else EMERALD,
+    )
+    _bullets_box(
+        s6, 6.8, 1.4, 5.9, 5.2,
+        "TVA SIMPL, CNSS Damancom & RAS",
+        [
+            f"• TVA nette projetée 2026P : {_mdh_fr(t26['tvaNette'])} ({r_tva}/12 reçus SIMPL-TVA saisis).",
+            f"• Masse salariale brute 2026P : {_mdh_fr(t26['brut'])} ({r_paie}/12 reçus Paie/CNSS validés).",
+            f"• Attestations fiscales (RAS) : {len(ws.get('ras_vendors', []))} prestataires suivis dans le registre.",
+            "• Échéances critiques : CNSS le 10 · TVA SIMPL le 20 · Acomptes IS 31/03, 30/06, 30/09, 31/12.",
+        ],
+        accent=NAVY,
+    )
+
+    # SLIDE 7 — PLAN D'ACTIONS & GOUVERNANCE DAF
+    s7 = prs.slides.add_slide(blank)
+    _header(s7, 7, "Gouvernance Financière & Plan d'Actions", "Clôtures mensuelles, intégrité CGNC et rapprochement bancaire")
+    closed_cnt = sum(1 for c in ws.get("monthly_closes", []) if c.get("status") == "CLOSED")
+    ctrls = ws.get("controls", {})
+    b_act = ws.get("bank_13s_actuals", {})
+    _bullets_box(
+        s7, 0.6, 1.4, 12.1, 5.2,
+        "Avancement des Chantiers DAF",
+        [
+            f"• Clôtures mensuelles 2026 : {closed_cnt}/12 mois verrouillés et figés avec piste d'audit complète.",
+            f"• Contrôles d'intégrité CGNC v2 : {ctrls.get('ok', 0)}/{ctrls.get('total', 0)} contrôles validés (équilibre Bilan = {abs(t26['eqCheck']):.2f} DH).",
+            f"• Rapprochement bancaire AWB / BCP : {b_act.get('matched_count', 0)}/{b_act.get('total_count', 0)} mouvements rapprochés ({b_act.get('reconcil_rate', 0)} %).",
+            "• Priorité 30 jours : accélérer l'encaissement des retenues de garantie BTP (3427) et solder les factures Loi 69-21 avant cut-off.",
+        ],
+    )
+
+    # SLIDE 8 — SYNTHÈSE & RECOMMANDATIONS DAF
+    s8 = prs.slides.add_slide(blank)
+    _header(s8, 8, "Synthèse Exécutive & Recommandations DAF", "Note de conclusion à l'attention du Conseil d'Administration")
+    summary_lines = [ln.strip() for ln in summary_text.splitlines() if ln.strip()]
+    _bullets_box(
+        s8, 0.6, 1.4, 12.1, 5.2,
+        "Messages Clés & Décisions Proposées",
+        summary_lines[:10],
+        accent=NAVY,
+    )
+
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
+
