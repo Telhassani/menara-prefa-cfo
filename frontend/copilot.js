@@ -254,31 +254,46 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
   const localOptionIds = new Set(detected.map(m => m.id));
   const localOptionsHtml = [
     ...detected.map(m => {
-      const extra = m.size_gb ? ` (${m.size_gb} Go)` : (m.family ? ` (${m.family})` : '');
-      return `<option value="${escAttr(m.id)}" ${savedLocalModel === m.id ? 'selected' : ''}>${escHtml(m.id + extra)}</option>`;
+      const prefix = m.is_cloud ? '☁ ' : '💻 ';
+      const extra = m.is_cloud
+        ? ' (Ollama Cloud · abo)'
+        : (m.size_gb ? ` (${m.size_gb} Go)` : (m.family ? ` (${m.family})` : ' (100% local)'));
+      return `<option value="${escAttr(m.id)}" ${savedLocalModel === m.id ? 'selected' : ''}>${escHtml(prefix + m.id + extra)}</option>`;
     }),
     ...(savedLocalModel && !localOptionIds.has(savedLocalModel)
       ? [`<option value="${escAttr(savedLocalModel)}" selected>${escHtml(savedLocalModel)} (enregistré)</option>`]
       : []),
   ].join('');
+  const pull = ui.copilotPullStatus;
+  const pullRunning = pull && pull.status === 'running';
+  const pullBarHtml = pull && pull.status && pull.status !== 'idle'
+    ? `<div class="p-2 rounded-lg border text-[11px] space-y-1.5 break-words ${pull.status === 'error' ? 'tint-error' : pull.status === 'success' ? 'tint-success' : 'tint-primary'}">
+         <div class="flex items-center justify-between gap-2 font-semibold">
+           <span class="truncate">${escHtml(pull.model || '')} · ${escHtml(pull.detail || '')}</span>
+           <span class="font-mono shrink-0">${Number(pull.percent || 0)}%</span>
+         </div>
+         ${pull.status === 'running' ? `<div class="w-full h-1.5 rounded-full overflow-hidden bg-[var(--card)]"><div class="h-full transition-all" style="width:${Number(pull.percent || 0)}%;background:var(--primary);"></div></div>` : ''}
+         ${pull.total_gb > 0 ? `<div class="font-mono text-[10px]" style="color:var(--muted-foreground);">${pull.completed_gb} / ${pull.total_gb} Go</div>` : ''}
+       </div>`
+    : '';
 
   const tabBar = `
-    <div class="flex items-center gap-1.5 border-b border-[var(--card-border)] pb-2">
-      <button onclick="appActions.setCopilotSettingsTab('gemini')" class="px-2.5 h-7 rounded-md border text-[11px] font-semibold ${tab === 'gemini' ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">☁ Cloud Gemini</button>
-      <button onclick="appActions.setCopilotSettingsTab('local')" class="px-2.5 h-7 rounded-md border text-[11px] font-semibold ${tab === 'local' ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">💻 Local (Mon Mac)</button>
-      <span class="ml-auto font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] whitespace-nowrap">${tab === 'gemini' ? `${limitLbl} · ${tokTotal.toLocaleString('fr-FR')} tok` : 'Tailscale privé'}</span>
+    <div class="flex flex-wrap items-center gap-1.5 border-b border-[var(--card-border)] pb-2">
+      <button onclick="appActions.setCopilotSettingsTab('gemini')" class="px-2.5 h-7 rounded-md border text-[11px] font-semibold whitespace-nowrap ${tab === 'gemini' ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">☁ Cloud Gemini</button>
+      <button onclick="appActions.setCopilotSettingsTab('local')" class="px-2.5 h-7 rounded-md border text-[11px] font-semibold whitespace-nowrap ${tab === 'local' ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">💻 Local (Mon Mac)</button>
+      <span class="ml-auto font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] whitespace-nowrap">${tab === 'gemini' ? `${limitLbl} · ${tokTotal.toLocaleString('fr-FR')} tok` : 'Tailscale'}</span>
     </div>`;
 
   const bodyHtml = tab === 'gemini'
     ? `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <label class="block space-y-1">
+        <label class="block space-y-1 min-w-0">
           <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Modèle Gemini</span>
           <select id="cpModelSel" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 text-xs">
             ${models.map(m => `<option value="${escAttr(m)}" ${s.model === m ? 'selected' : ''}>${escHtml(modelLabels[m] || m)}</option>`).join('')}
           </select>
         </label>
-        <label class="block space-y-1">
+        <label class="block space-y-1 min-w-0">
           <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Plafond req/jour (0 = illimité)</span>
           <input id="cpLimitInp" type="number" min="0" max="5000" value="${Number(s.daily_limit ?? 50)}" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
         </label>
@@ -294,7 +309,7 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
         </div>
         <button onclick="appActions.saveCopilotSettings()" class="px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer</button>
       </div>
-      ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
+      ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] break-words ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
       <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Zéro fuite : seuls les agrégats financiers et ratios sont envoyés à Gemini (aucun nom de tiers, ICE ou compte bancaire). Clé chiffrée localement en SQLite. Repli auto actif sur 503/429 (3.8 → 3.6 → 3.5-flash-lite).</div>`
     : `
       <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -302,33 +317,49 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
         <button onclick="appActions.applyLocalPreset('ollama')" class="px-2 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Ollama (:11434)</button>
         <button onclick="appActions.applyLocalPreset('lmstudio')" class="px-2 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">LM Studio (:1234)</button>
       </div>
-      <div class="space-y-1">
+      <div class="space-y-1 min-w-0">
         <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">URL serveur local Tailscale / LAN</span>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 min-w-0">
           <input id="cpLocalUrlInp" type="url" value="${escAttr(s.local_base_url || '')}" placeholder="http://100.x.y.z:11434" class="flex-1 min-w-0 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
           <button onclick="appActions.detectLocalModels()" ${ui.copilotLocalDetecting ? 'disabled' : ''} class="px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold whitespace-nowrap shrink-0">${ui.copilotLocalDetecting ? '…' : '↻ Détecter'}</button>
         </div>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <label class="block space-y-1">
-          <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Modèle détecté</span>
+        <label class="block space-y-1 min-w-0">
+          <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Modèle détecté (💻 local en tête)</span>
           <select id="cpLocalModelSel" onchange="const c=document.getElementById('cpLocalModelCustomInp'); if(c && this.value) c.value='';" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 text-xs font-mono">
             <option value="">${detected.length || savedLocalModel ? '— Choisir —' : 'Cliquez sur ↻ Détecter'}</option>
             ${localOptionsHtml}
           </select>
         </label>
-        <label class="block space-y-1">
+        <label class="block space-y-1 min-w-0">
           <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Ou saisie libre du modèle</span>
           <input id="cpLocalModelCustomInp" type="text" placeholder="ex. qwen3.5:9b" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
         </label>
+      </div>
+      <div class="p-2.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-1">
+          <span class="text-[11px] font-bold">Installer un modèle 100 % local (gratuit) sur votre Mac</span>
+        </div>
+        <div class="flex flex-wrap gap-1 text-[10px] font-mono">
+          <button type="button" onclick="appActions.setLocalPullModel('qwen3.5:9b')" class="px-2 py-0.5 rounded border tint-primary font-semibold">qwen3.5:9b (~6,5 Go)</button>
+          <button type="button" onclick="appActions.setLocalPullModel('ministral-3:14b')" class="px-2 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card-subtle)]">ministral-3:14b</button>
+          <button type="button" onclick="appActions.setLocalPullModel('gemma4:12b')" class="px-2 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card-subtle)]">gemma4:12b</button>
+          <button type="button" onclick="appActions.setLocalPullModel('qwen3.5:4b')" class="px-2 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card-subtle)]">qwen3.5:4b</button>
+        </div>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <input id="cpLocalPullInp" type="text" value="${escAttr(ui.copilotPullModelDraft || 'qwen3.5:9b')}" placeholder="qwen3.5:9b" class="flex-1 min-w-0 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 font-mono text-xs" />
+          <button type="button" onclick="appActions.pullLocalModel()" ${pullRunning ? 'disabled' : ''} class="px-2.5 h-8 rounded-lg font-semibold whitespace-nowrap shrink-0" style="background:var(--primary);color:var(--primary-foreground);">${pullRunning ? 'En cours…' : '⬇ Installer'}</button>
+        </div>
+        ${pullBarHtml}
       </div>
       <label class="block space-y-1">
         <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Jeton Bearer optionnel ${s.has_local_api_key ? `(<strong style="color:var(--success);">${escHtml(s.local_key_masked)}</strong> · chiffré)` : '(facultatif)'}</span>
         <input id="cpLocalKeyInp" type="password" autocomplete="off" placeholder="${s.has_local_api_key ? 'Laisser vide pour conserver le jeton actuel' : 'Optionnel (LM Studio / proxy protégé)'}" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
       </label>
       <label class="flex items-start gap-2 p-2 rounded-lg border border-[var(--card-border)] bg-[var(--card)] cursor-pointer">
-        <input id="cpLocalPrivChk" type="checkbox" ${s.local_private_context ? 'checked' : ''} class="mt-0.5 accent-[var(--primary)]" />
-        <span class="text-[11px] leading-snug"><strong>Mode Privé Local</strong> : inclure les noms de tiers (Loi 69-21 / S1) et soldes par banque (AWB/BCP). <em>Strictement local, jamais envoyé vers Gemini Cloud.</em></span>
+        <input id="cpLocalPrivChk" type="checkbox" ${s.local_private_context ? 'checked' : ''} class="mt-0.5 accent-[var(--primary)] shrink-0" />
+        <span class="text-[11px] leading-snug"><strong>Mode Privé Local</strong> : inclure les noms de tiers (Loi 69-21 / S1) et soldes par banque (AWB/BCP). <em>À activer uniquement avec un modèle 💻 100 % local (pas « :cloud »).</em></span>
       </label>
       <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
         <div class="flex items-center gap-1.5">
@@ -337,21 +368,20 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
         </div>
         <button onclick="appActions.saveCopilotSettings()" class="px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer &amp; Activer</button>
       </div>
-      ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
+      ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] break-words ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
       <details class="rounded-lg border border-[var(--card-border)] bg-[var(--card)] p-2 text-[10px] leading-relaxed">
         <summary class="font-semibold cursor-pointer" style="color:var(--muted-foreground);">Aide-mémoire Mac 16 Go &amp; Tailscale (Ollama / LM Studio)</summary>
-        <div class="mt-1.5 space-y-1 font-mono" style="color:var(--subtle-foreground);">
-          <div>1) tailscale ip -4  # récupère l'IP 100.x.y.z du Mac</div>
-          <div>2) ollama pull qwen3.5:9b  # #1 recommandé 16 Go (~6,5 Go)</div>
-          <div>   (autres : ministral-3:14b · gemma4:12b · qwen3.5:4b)</div>
+        <div class="mt-1.5 space-y-1 font-mono break-all" style="color:var(--subtle-foreground);">
+          <div>1) tailscale ip -4</div>
+          <div>2) ollama pull qwen3.5:9b (#1 16 Go)</div>
           <div>3) OLLAMA_HOST=0.0.0.0:11434 ollama serve</div>
-          <div>LM Studio : onglet Developer → cocher « Serve on Local Network » (:1234).</div>
+          <div>LM Studio : Developer → Serve on Local Network (:1234)</div>
         </div>
       </details>
-      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Sécurité : seules les IP/hôtes Tailscale et privés LAN sont autorisés (anti-SSRF). Si le Mac est éteint, bascule hors-ligne locale uniquement (jamais d'envoi cloud).</div>`;
+      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Sécurité : IP/hôtes Tailscale et privés LAN uniquement (anti-SSRF). Si le Mac est éteint, bascule hors-ligne locale uniquement.</div>`;
 
   return `
-    <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] space-y-2.5 text-xs">
+    <div class="px-3 sm:px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] space-y-2.5 text-xs min-w-0">
       ${tabBar}
       ${bodyHtml}
     </div>`;

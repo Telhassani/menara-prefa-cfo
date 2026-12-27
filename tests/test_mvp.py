@@ -788,7 +788,8 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         self.assertTrue(det_ollama["ok"])
         self.assertEqual(det_ollama["runtime"], "ollama")
         self.assertEqual(len(det_ollama["models"]), 2)
-        self.assertEqual(det_ollama["models"][0]["size_gb"], 6.5)
+        by_id = {m["id"]: m for m in det_ollama["models"]}
+        self.assertEqual(by_id["qwen3.5:9b"]["size_gb"], 6.5)
 
         def fake_get_lmstudio(url, local_api_key="", timeout=8):
             if url.endswith("/api/tags"):
@@ -918,6 +919,81 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         # Retour sur Gemini -> contexte strictement anonymisé sans private_local_details
         ws = get_workspace(stress_id="ref", user=self.daf)
         self.assertNotIn("private_local_details", build_anonymized_context(ws))
+
+    def test_copilot_ollama_pull_and_local_cloud_sorting(self) -> None:
+        import io
+        import time as _time
+        from unittest.mock import patch
+        from backend.main import (
+            CopilotLocalDetectReq,
+            CopilotLocalPullReq,
+            detect_copilot_local_models_endpoint,
+            pull_copilot_local_model_endpoint,
+            pull_copilot_local_status_endpoint,
+        )
+
+        # 1) Tri automatique : modèles 100 % locaux en tête, modèles :cloud ensuite
+        with patch(
+            "backend.copilot._http_get_json",
+            return_value={
+                "models": [
+                    {"name": "kimi-k3:cloud", "size": 0},
+                    {"name": "gemma4:31b-cloud", "size": 0},
+                    {"name": "qwen3.5:9b", "size": int(6.5 * 1024 ** 3)},
+                ]
+            },
+        ):
+            det = detect_copilot_local_models_endpoint(
+                CopilotLocalDetectReq(local_base_url="http://100.82.80.22:11434"),
+                user=self.daf,
+            )
+        self.assertEqual(det["local_count"], 1)
+        self.assertEqual(det["cloud_count"], 2)
+        self.assertEqual(det["models"][0]["id"], "qwen3.5:9b")
+        self.assertFalse(det["models"][0]["is_cloud"])
+        self.assertTrue(det["models"][1]["is_cloud"])
+
+        # 2) Anti-SSRF & validation nom de modèle sur /api/copilot/local/pull
+        with self.assertRaises(HTTPException) as ctx_bad_url:
+            pull_copilot_local_model_endpoint(
+                CopilotLocalPullReq(local_base_url="https://evil.example.com", model="qwen3.5:9b"),
+                user=self.daf,
+            )
+        self.assertEqual(ctx_bad_url.exception.status_code, 400)
+        with self.assertRaises(HTTPException) as ctx_bad_name:
+            pull_copilot_local_model_endpoint(
+                CopilotLocalPullReq(local_base_url="http://100.82.80.22:11434", model="; rm -rf /"),
+                user=self.daf,
+            )
+        self.assertEqual(ctx_bad_name.exception.status_code, 400)
+
+        # 3) Pull asynchrone NDJSON -> progression jusqu'à 100% / success
+        ndjson = b"\n".join([
+            b'{"status":"pulling manifest"}',
+            b'{"status":"pulling layer","total":1000,"completed":500}',
+            b'{"status":"success","total":1000,"completed":1000}',
+        ]) + b"\n"
+
+        class _FakeStream(io.BytesIO):
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                self.close()
+
+        with patch("backend.copilot._open_ollama_pull_stream", return_value=_FakeStream(ndjson)):
+            st0 = pull_copilot_local_model_endpoint(
+                CopilotLocalPullReq(local_base_url="http://100.82.80.22:11434", model="qwen3.5:9b"),
+                user=self.daf,
+            )
+            self.assertIn(st0["status"], ("running", "success"))
+            for _ in range(30):
+                st = pull_copilot_local_status_endpoint(user=self.daf)
+                if st["status"] == "success":
+                    break
+                _time.sleep(0.05)
+        self.assertEqual(st["status"], "success")
+        self.assertEqual(st["percent"], 100)
+        self.assertEqual(st["model"], "qwen3.5:9b")
 
 
 if __name__ == "__main__":

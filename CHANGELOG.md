@@ -2,6 +2,16 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.4.1] — 2026-12-27 (PR #3)
+### Ajouté & Corrigé
+- **Installation à distance de modèles Ollama depuis iPhone / navigateur** (`POST /api/copilot/local/pull` + `GET /api/copilot/local/pull/status`, exclusif `DAF`, garde anti-SSRF) :
+  - Téléchargement asynchrone en arrière-plan (évite tout timeout proxy) avec barre de progression en direct (`%` et `Go`) et détection automatique à la fin.
+  - Raccourcis 1-clic Mac 16 Go (`qwen3.5:9b`, `ministral-3:14b`, `gemma4:12b`, `qwen3.5:4b`).
+- **Tri & distinction `💻 100% Local` vs `☁ Ollama Cloud (abo)`** : les modèles locaux gratuits apparaissent toujours en tête de liste.
+- **Correctif d'affichage mobile iPhone (`390px`)** : suppression du léger débordement horizontal à droite dans le tiroir Copilot (`max-w-full`, `overflow-x-hidden`, `max-h-[60vh] overflow-y-auto` sur le panneau Réglages).
+- **Cache-busting frontend** : passage à `?v=11`.
+- **Tests unitaires** : ajout de `test_copilot_ollama_pull_and_local_cloud_sorting` (`18/18`).
+
 ## [2.4.0] — 2026-12-27 (PR #2)
 ### Ajouté
 - **Support LLM Local sur Mac (Ollama / LM Studio / OpenAI-compatible via Tailscale)** dans le Copilot IA DAF (`backend/db.py`, `backend/copilot.py`, `backend/main.py`, `frontend/api.js`, `frontend/copilot.js`, `frontend/app.js`) :

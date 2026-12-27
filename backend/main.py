@@ -16,8 +16,10 @@ from backend.copilot import (
     _sanitize_pilot_overrides,
     answer_copilot,
     detect_local_models,
+    get_ollama_pull_status,
     run_copilot_turn,
     run_local_copilot_turn,
+    start_ollama_pull,
     test_gemini_connection,
     test_local_connection,
     validate_local_base_url,
@@ -256,6 +258,12 @@ class CopilotTestReq(BaseModel):
 
 class CopilotLocalDetectReq(BaseModel):
     local_base_url: str | None = None
+    local_api_key: str | None = None
+
+
+class CopilotLocalPullReq(BaseModel):
+    local_base_url: str | None = None
+    model: str
     local_api_key: str | None = None
 
 
@@ -1347,6 +1355,37 @@ def detect_copilot_local_models_endpoint(
         return detect_local_models(clean_url, local_api_key=local_key)
     except RuntimeError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/copilot/local/pull")
+def pull_copilot_local_model_endpoint(
+    req: CopilotLocalPullReq,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        cur = get_copilot_settings(conn)
+        saved_local_key, _ = resolve_local_api_key(conn)
+        raw_url = (req.local_base_url if req.local_base_url is not None else cur["local_base_url"]).strip()
+        local_key = (req.local_api_key or "").strip() or saved_local_key
+        try:
+            state = start_ollama_pull(raw_url, req.model, local_api_key=local_key)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        log_audit(
+            conn,
+            user,
+            "COPILOT_LOCAL_PULL",
+            "COPILOT",
+            {"model": state.get("model"), "base_url": state.get("base_url")},
+        )
+        return state
+
+
+@app.get("/api/copilot/local/pull/status")
+def pull_copilot_local_status_endpoint(
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    return get_ollama_pull_status()
 
 
 @app.post("/api/copilot/settings/test")

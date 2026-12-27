@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import json
 import re
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -985,6 +986,11 @@ def _http_get_json(url: str, local_api_key: str = "", timeout: int = 8) -> dict[
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _is_ollama_cloud_model(model_id: str) -> bool:
+    low = (model_id or "").strip().lower()
+    return low.endswith(":cloud") or low.endswith("-cloud") or ":cloud-" in low
+
+
 def detect_local_models(base_url: str, local_api_key: str = "", timeout: int = 8) -> dict[str, Any]:
     """Détecte les modèles disponibles via Ollama (/api/tags) puis OpenAI-compatible (/v1/models)."""
     clean_url = validate_local_base_url(base_url)
@@ -1005,20 +1011,31 @@ def detect_local_models(base_url: str, local_api_key: str = "", timeout: int = 8
                     continue
                 size_bytes = item.get("size") or 0
                 details = item.get("details") if isinstance(item.get("details"), dict) else {}
+                is_cloud = _is_ollama_cloud_model(mid)
                 models.append(
                     {
                         "id": mid,
-                        "size_gb": round(float(size_bytes) / (1024 ** 3), 1) if size_bytes else None,
+                        "size_gb": round(float(size_bytes) / (1024 ** 3), 1) if (size_bytes and not is_cloud) else None,
                         "parameter_size": str(details.get("parameter_size") or ""),
                         "family": str(details.get("family") or ""),
+                        "is_cloud": is_cloud,
                     }
                 )
+            models.sort(key=lambda m: (1 if m["is_cloud"] else 0, m["id"].lower()))
+            local_cnt = sum(1 for m in models if not m["is_cloud"])
+            cloud_cnt = len(models) - local_cnt
+            if cloud_cnt > 0:
+                msg = f"{local_cnt} modèle(s) 100 % local(aux) et {cloud_cnt} modèle(s) Ollama Cloud détecté(s) sur {root_url}."
+            else:
+                msg = f"{local_cnt} modèle(s) 100 % local(aux) Ollama détecté(s) sur {root_url}."
             return {
                 "ok": True,
                 "runtime": "ollama",
                 "base_url": root_url,
+                "local_count": local_cnt,
+                "cloud_count": cloud_cnt,
                 "models": models,
-                "message": f"{len(models)} modèle(s) Ollama détecté(s) sur {root_url}.",
+                "message": msg,
             }
     except Exception as exc:
         errors.append(f"Ollama /api/tags: {str(exc)[:100]}")
@@ -1035,18 +1052,24 @@ def detect_local_models(base_url: str, local_api_key: str = "", timeout: int = 8
                 mid = str(item.get("id") or "").strip()
                 if not mid:
                     continue
+                is_cloud = _is_ollama_cloud_model(mid)
                 models.append(
                     {
                         "id": mid,
                         "size_gb": None,
                         "parameter_size": "",
                         "family": str(item.get("owned_by") or ""),
+                        "is_cloud": is_cloud,
                     }
                 )
+            models.sort(key=lambda m: (1 if m["is_cloud"] else 0, m["id"].lower()))
+            local_cnt = sum(1 for m in models if not m["is_cloud"])
             return {
                 "ok": True,
                 "runtime": "openai-compatible",
                 "base_url": root_url,
+                "local_count": local_cnt,
+                "cloud_count": len(models) - local_cnt,
                 "models": models,
                 "message": f"{len(models)} modèle(s) OpenAI-compatible détecté(s) sur {root_url}.",
             }
@@ -1058,6 +1081,107 @@ def detect_local_models(base_url: str, local_api_key: str = "", timeout: int = 8
         f"avec accès réseau (Ollama : OLLAMA_HOST=0.0.0.0:11434 ollama serve · LM Studio : Serve on Local Network). "
         f"Détails : {' | '.join(errors)}"
     )
+
+
+_OLLAMA_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/-]{1,120}$")
+_OLLAMA_PULL_LOCK = threading.Lock()
+_OLLAMA_PULL_STATE: dict[str, Any] = {
+    "status": "idle",
+    "model": "",
+    "base_url": "",
+    "detail": "",
+    "percent": 0,
+    "completed_gb": 0.0,
+    "total_gb": 0.0,
+    "error": "",
+}
+
+
+def get_ollama_pull_status() -> dict[str, Any]:
+    with _OLLAMA_PULL_LOCK:
+        return dict(_OLLAMA_PULL_STATE)
+
+
+def _open_ollama_pull_stream(root_url: str, model_name: str, local_api_key: str = ""):
+    url = f"{root_url}/api/pull"
+    headers = {"Content-Type": "application/json", "Accept": "application/x-ndjson, application/json"}
+    if local_api_key:
+        headers["Authorization"] = f"Bearer {local_api_key}"
+    data = json.dumps({"name": model_name, "stream": True}).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST", headers=headers)
+    return urllib.request.urlopen(req, timeout=1800)
+
+
+def _run_ollama_pull_worker(root_url: str, model_name: str, local_api_key: str = "") -> None:
+    try:
+        with _open_ollama_pull_stream(root_url, model_name, local_api_key=local_api_key) as resp:
+            for raw_line in resp:
+                line = raw_line.decode("utf-8", errors="ignore").strip()
+                if not line:
+                    continue
+                try:
+                    ev = json.loads(line)
+                except Exception:
+                    continue
+                if ev.get("error"):
+                    raise RuntimeError(str(ev["error"]))
+                status_txt = str(ev.get("status") or "Téléchargement…")
+                total = int(ev.get("total") or 0)
+                completed = int(ev.get("completed") or 0)
+                pct = int(round((completed / total) * 100)) if total > 0 else 0
+                with _OLLAMA_PULL_LOCK:
+                    _OLLAMA_PULL_STATE["detail"] = status_txt
+                    if total > 0:
+                        _OLLAMA_PULL_STATE["total_gb"] = round(total / (1024 ** 3), 2)
+                        _OLLAMA_PULL_STATE["completed_gb"] = round(completed / (1024 ** 3), 2)
+                        _OLLAMA_PULL_STATE["percent"] = max(0, min(100, pct))
+                    if status_txt.lower() == "success":
+                        _OLLAMA_PULL_STATE["status"] = "success"
+                        _OLLAMA_PULL_STATE["percent"] = 100
+                        _OLLAMA_PULL_STATE["detail"] = f"Modèle {model_name} installé avec succès !"
+        with _OLLAMA_PULL_LOCK:
+            if _OLLAMA_PULL_STATE["status"] == "running":
+                _OLLAMA_PULL_STATE["status"] = "success"
+                _OLLAMA_PULL_STATE["percent"] = 100
+                _OLLAMA_PULL_STATE["detail"] = f"Modèle {model_name} installé avec succès !"
+    except Exception as exc:
+        with _OLLAMA_PULL_LOCK:
+            _OLLAMA_PULL_STATE["status"] = "error"
+            _OLLAMA_PULL_STATE["error"] = str(exc)[:240]
+            _OLLAMA_PULL_STATE["detail"] = f"Échec installation : {str(exc)[:180]}"
+
+
+def start_ollama_pull(base_url: str, model_name: str, local_api_key: str = "") -> dict[str, Any]:
+    """Lance l'installation asynchrone d'un modèle sur Ollama (/api/pull) avec suivi de progression."""
+    clean_url = validate_local_base_url(base_url)
+    root_url = _local_root_url(clean_url)
+    clean_model = (model_name or "").strip()
+    if not clean_model or not _OLLAMA_MODEL_NAME_RE.match(clean_model):
+        raise ValueError("Nom de modèle Ollama invalide (ex. qwen3.5:9b, ministral-3:14b, gemma4:12b).")
+    with _OLLAMA_PULL_LOCK:
+        if _OLLAMA_PULL_STATE.get("status") == "running":
+            return dict(_OLLAMA_PULL_STATE)
+        _OLLAMA_PULL_STATE.update(
+            {
+                "status": "running",
+                "model": clean_model,
+                "base_url": root_url,
+                "detail": f"Démarrage du téléchargement de {clean_model} sur {root_url}…",
+                "percent": 0,
+                "completed_gb": 0.0,
+                "total_gb": 0.0,
+                "error": "",
+            }
+        )
+        snapshot = dict(_OLLAMA_PULL_STATE)
+
+    t = threading.Thread(
+        target=_run_ollama_pull_worker,
+        args=(root_url, clean_model, local_api_key),
+        daemon=True,
+    )
+    t.start()
+    return snapshot
 
 
 def _call_local_openai_chat(
