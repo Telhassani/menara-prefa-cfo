@@ -143,6 +143,12 @@ export const api = {
   detectLocalModels(payload = {}) {
     return this.request('/api/copilot/local/models', { method: 'POST', body: payload });
   },
+  pullLocalModel(payload = {}) {
+    return this.request('/api/copilot/local/pull', { method: 'POST', body: payload });
+  },
+  getLocalPullStatus() {
+    return this.request('/api/copilot/local/pull/status');
+  },
   getCopilotThreads() {
     return this.request('/api/copilot/threads');
   },

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=10" />
+  <link rel="stylesheet" href="/styles.css?v=11" />
 </head>
 <body class="antialiased">
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -221,15 +221,15 @@
 
   <!-- ==================== TIROIR COPILOT DAF COMPLET ==================== -->
   <div id="copilotBackdrop" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.closeCopilot()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
-      <div id="copilotHeaderSlot"></div>
-      <div id="copilotSettingsSlot"></div>
-      <div id="copilotThreadsSlot"></div>
-      <div class="px-3.5 py-2 border-b border-[var(--card-border)] flex flex-wrap gap-1.5" id="copilotChips"></div>
-      <div id="copilotMsgs" class="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-2.5 text-xs"></div>
-      <form onsubmit="appActions.sendCopilot(event)" class="p-3 border-t border-[var(--card-border)] flex gap-2 bg-[var(--card-subtle)]">
-        <input id="copilotInput" type="text" placeholder="Ex: impact ciment +2%, DSO -10j, note Conseil, ajouter tâche…" class="flex-1 min-w-0 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]" />
-        <button id="copilotSendBtn" type="submit" class="px-4 py-2 rounded-xl text-xs font-semibold shrink-0" style="background:var(--primary);color:var(--primary-foreground);">Envoyer</button>
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-full sm:max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col overflow-x-hidden drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+      <div id="copilotHeaderSlot" class="min-w-0"></div>
+      <div id="copilotSettingsSlot" class="min-w-0 max-h-[60vh] overflow-y-auto overflow-x-hidden"></div>
+      <div id="copilotThreadsSlot" class="min-w-0"></div>
+      <div class="px-3 py-2 border-b border-[var(--card-border)] flex flex-wrap gap-1.5" id="copilotChips"></div>
+      <div id="copilotMsgs" class="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-2.5 text-xs"></div>
+      <form onsubmit="appActions.sendCopilot(event)" class="p-2.5 sm:p-3 border-t border-[var(--card-border)] flex gap-2 bg-[var(--card-subtle)]">
+        <input id="copilotInput" type="text" placeholder="Ex: impact ciment +2%, DSO -10j, note Conseil…" class="flex-1 min-w-0 rounded-xl border border-[var(--card-border)] bg-[var(--card)] px-3 py-2 text-xs focus:outline-none focus:border-[var(--primary)]" />
+        <button id="copilotSendBtn" type="submit" class="px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold shrink-0" style="background:var(--primary);color:var(--primary-foreground);">Envoyer</button>
       </form>
     </div>
   </div>
@@ -250,6 +250,6 @@
 
   <div id="toastArea" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
 
-  <script type="module" src="/app.js?v=10"></script>
+  <script type="module" src="/app.js?v=11"></script>
 </body>
 </html>

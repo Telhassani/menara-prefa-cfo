@@ -1,13 +1,13 @@
-import { api } from './api.js?v=10';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=10';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=10';
+import { api } from './api.js?v=11';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=11';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=11';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=10';
+} from './copilot.js?v=11';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -106,6 +106,9 @@ const ui = {
   copilotSettingsTab: null,
   copilotLocalModels: [],
   copilotLocalDetecting: false,
+  copilotPullStatus: null,
+  copilotPullModelDraft: 'qwen3.5:9b',
+  copilotPullTimer: null,
   copilotTestResult: null,
   copilotThreads: [],
   copilotThreadId: null,
@@ -2082,6 +2085,53 @@ window.appActions = {
       ui.copilotLocalDetecting = false;
       renderCop();
     }
+  },
+  setLocalPullModel(modelName) {
+    ui.copilotPullModelDraft = modelName;
+    const inp = document.getElementById('cpLocalPullInp');
+    if (inp) inp.value = modelName;
+  },
+  async pullLocalModel() {
+    const urlVal = (document.getElementById('cpLocalUrlInp')?.value || ui.copilotSettings?.local_base_url || '').trim();
+    const modelVal = (document.getElementById('cpLocalPullInp')?.value || ui.copilotPullModelDraft || 'qwen3.5:9b').trim();
+    const keyVal = (document.getElementById('cpLocalKeyInp')?.value || '').trim();
+    ui.copilotPullModelDraft = modelVal;
+    if (!urlVal) {
+      ui.copilotTestResult = { ok: false, message: 'Saisissez d\'abord l\'URL Ollama de votre Mac (ex. http://100.82.80.22:11434).' };
+      renderCop();
+      return;
+    }
+    try {
+      const st = await api.pullLocalModel({ local_base_url: urlVal, model: modelVal, local_api_key: keyVal || null });
+      ui.copilotPullStatus = st;
+      if (ui.copilotSettings) ui.copilotSettings.local_base_url = urlVal;
+      renderCop();
+      this.pollLocalPullStatus();
+    } catch (err) {
+      ui.copilotPullStatus = { status: 'error', model: modelVal, detail: err.message, percent: 0 };
+      renderCop();
+    }
+  },
+  pollLocalPullStatus() {
+    if (ui.copilotPullTimer) {
+      window.clearTimeout(ui.copilotPullTimer);
+      ui.copilotPullTimer = null;
+    }
+    ui.copilotPullTimer = window.setTimeout(async () => {
+      ui.copilotPullTimer = null;
+      try {
+        const st = await api.getLocalPullStatus();
+        ui.copilotPullStatus = st;
+        renderCop();
+        if (st.status === 'running') {
+          this.pollLocalPullStatus();
+        } else if (st.status === 'success') {
+          showToast(`Modèle ${st.model} installé sur votre Mac !`);
+          if (ui.copilotSettings && st.model) ui.copilotSettings.local_model = st.model;
+          await this.detectLocalModels();
+        }
+      } catch (_) {}
+    }, 2000);
   },
   async saveCopilotSettings() {
     const tab = ui.copilotSettingsTab || (ui.copilotSettings?.provider === 'local' ? 'local' : 'gemini');
