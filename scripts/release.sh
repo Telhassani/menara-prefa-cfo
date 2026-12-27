@@ -10,15 +10,17 @@ PROJECT_NAME="menara-prefa-cfo"
 COMMIT_MSG="${1:-}"
 
 BRANCH="$(git branch --show-current)"
+PR_BODY_FILE="${PR_BODY_FILE:-}"
+PR_URL=""
+IS_PR_MODE=0
 if [ "$BRANCH" != "main" ]; then
-  echo "ERREUR: la release doit partir de la branche 'main' (branche actuelle : '$BRANCH')."
-  exit 1
+  IS_PR_MODE=1
 fi
 
 echo "=== Étape 1/6 : Porte qualité locale (scripts/verify.sh) ==="
 "$ROOT_DIR/scripts/verify.sh"
 
-echo "=== Étape 2/6 : Préparation Git & Commit ==="
+echo "=== Étape 2/6 : Préparation Git & Commit (branche : $BRANCH) ==="
 if [ -n "$COMMIT_MSG" ]; then
   # Refuser les fichiers runtime/sensibles avant stage
   FORBIDDEN="$(git ls-files --others --exclude-standard | grep -E '(\.db$|^data/snapshots/|^data/uploads/_staging/)' || true)"
@@ -39,7 +41,7 @@ if [ -n "$COMMIT_MSG" ]; then
   if ! git diff --cached --quiet; then
     git commit -m "$COMMIT_MSG"
   else
-    echo "  Aucun changement à commiter ; déploiement du HEAD existant."
+    echo "  Aucun changement à commiter ; utilisation du HEAD existant."
   fi
 else
   if ! git diff --quiet || ! git diff --cached --quiet; then
@@ -50,11 +52,53 @@ else
   fi
 fi
 
-echo "=== Étape 3/6 : Push GitHub & vérification du commit ==="
-git push origin main
-SHA="$(git rev-parse HEAD)"
-SHORT_SHA="$(git rev-parse --short HEAD)"
-echo "  SHA local : $SHA"
+if [ "$IS_PR_MODE" -eq 1 ]; then
+  echo "=== Étape 3/6 : Pull Request documentée, CI & Merge squash vers main ==="
+  git push -u origin "$BRANCH"
+  PR_TITLE="${COMMIT_MSG:-$(git log -1 --pretty=%s)}"
+  EXISTING_PR="$(gh pr list --repo "$REPO" --head "$BRANCH" --state open --json number,url --jq '.[0].url // empty')"
+  if [ -n "$EXISTING_PR" ]; then
+    PR_URL="$EXISTING_PR"
+    echo "  PR existante détectée : $PR_URL"
+    if [ -n "$PR_BODY_FILE" ] && [ -f "$PR_BODY_FILE" ]; then
+      gh pr edit "$PR_URL" --repo "$REPO" --title "$PR_TITLE" --body-file "$PR_BODY_FILE" >/dev/null
+    fi
+  else
+    if [ -n "$PR_BODY_FILE" ] && [ -f "$PR_BODY_FILE" ]; then
+      PR_URL="$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$PR_TITLE" --body-file "$PR_BODY_FILE")"
+    elif [ -f "$ROOT_DIR/.github/pull_request_template.md" ]; then
+      PR_URL="$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$PR_TITLE" --body-file "$ROOT_DIR/.github/pull_request_template.md")"
+    else
+      PR_URL="$(gh pr create --repo "$REPO" --base main --head "$BRANCH" --title "$PR_TITLE" --fill)"
+    fi
+    echo "  ✅ Pull Request créée : $PR_URL"
+  fi
+
+  echo "  Attente du succès des checks GitHub Actions sur la PR…"
+  PR_SHA="$(git rev-parse HEAD)"
+  for i in $(seq 1 20); do
+    if gh pr view "$PR_URL" --repo "$REPO" --json statusCheckRollup --jq '.statusCheckRollup | length' 2>/dev/null | grep -qv '^0$'; then
+      break
+    fi
+    echo "  En attente de démarrage des checks PR ($i/20)…"
+    sleep 5
+  done
+  gh pr checks "$PR_URL" --repo "$REPO" --watch --interval 5
+
+  echo "  Merge squash de la PR dans main…"
+  gh pr merge "$PR_URL" --repo "$REPO" --squash --delete-branch --subject "$PR_TITLE"
+  git checkout main
+  git pull --ff-only origin main
+  SHA="$(git rev-parse HEAD)"
+  SHORT_SHA="$(git rev-parse --short HEAD)"
+  echo "  ✅ PR mergée dans main ($SHORT_SHA — basé sur branche commit ${PR_SHA:0:7})."
+else
+  echo "=== Étape 3/6 : Push GitHub & vérification du commit ==="
+  git push origin main
+  SHA="$(git rev-parse HEAD)"
+  SHORT_SHA="$(git rev-parse --short HEAD)"
+  echo "  SHA local : $SHA"
+fi
 
 REMOTE_SHA="$(gh api "repos/${REPO}/commits/${SHA}" --jq .sha)"
 if [ "$REMOTE_SHA" != "$SHA" ]; then
@@ -157,6 +201,9 @@ done
 echo ""
 echo "================================================================"
 echo "✅ RELEASE DÉPLOYÉE & VÉRIFIÉE"
+if [ -n "$PR_URL" ]; then
+  echo "   Pull Request: $PR_URL (mergée squash)"
+fi
 echo "   Commit      : $SHORT_SHA ($SHA)"
 echo "   GitHub CI   : $CI_STATUS"
 echo "   CI URL      : $CI_URL"

@@ -1390,9 +1390,13 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
                 result["usage"].get("input_tokens", 0),
                 result["usage"].get("output_tokens", 0),
             )
+        requested_model = result.get("requested_model", result["model"])
+        failover_used = bool(result.get("failover_used"))
         meta = {
             "mode": result["mode"],
             "model": result["model"],
+            "requested_model": requested_model,
+            "failover_used": failover_used,
             "proposed_actions": result["proposed_actions"],
             "simulations": result["simulations"],
             "tools_used": result["tools_used"],
@@ -1408,6 +1412,8 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
                 "thread_id": thread_id,
                 "mode": result["mode"],
                 "model": result["model"],
+                "requested_model": requested_model,
+                "failover_used": failover_used,
                 "context_tag": req.context_tag,
                 "tools_used": result["tools_used"],
             },
@@ -1422,6 +1428,8 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
         "threads": threads,
         "mode": result["mode"],
         "model": result["model"],
+        "requested_model": requested_model,
+        "failover_used": failover_used,
         "proposed_actions": result["proposed_actions"],
         "simulations": result["simulations"],
         "usage": result["usage"],

@@ -264,7 +264,7 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
         <button onclick="appActions.saveCopilotSettings()" class="px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer</button>
       </div>
       ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
-      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Zéro fuite : seuls les agrégats financiers et ratios sont envoyés à Gemini (aucun nom de tiers, ICE ou compte bancaire). Clé chiffrée localement en SQLite.</div>
+      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Zéro fuite : seuls les agrégats financiers et ratios sont envoyés à Gemini (aucun nom de tiers, ICE ou compte bancaire). Clé chiffrée localement en SQLite. Repli auto actif sur 503/429 (3.8 → 3.6 → 3.5-flash-lite).</div>
     </div>`;
 }
 
@@ -292,8 +292,11 @@ export function renderCopilotMessagesHTML(ui, escHtml, escAttr, ICONS) {
     }
     const text = m.content ?? m.txt ?? '';
     const actions = m.meta?.proposed_actions || m.proposed_actions || [];
+    const failoverNote = (m.meta?.mode === 'gemini' && m.meta?.failover_used)
+      ? `<span class="font-mono text-[10px]" style="color:var(--warning);"> (repli auto · ${escHtml(m.meta.requested_model || '')} saturé)</span>`
+      : '';
     const modeTag = m.meta?.mode === 'gemini'
-      ? `<span class="font-mono text-[10px]" style="color:var(--success);">${escHtml(m.meta.model || 'gemini')}</span>`
+      ? `<span class="font-mono text-[10px]" style="color:var(--success);">${escHtml(m.meta.model || 'gemini')}</span>${failoverNote}`
       : m.meta?.mode === 'offline'
         ? `<span class="font-mono text-[10px]" style="color:var(--warning);">hors-ligne</span>`
         : '';
