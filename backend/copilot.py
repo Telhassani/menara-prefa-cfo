@@ -5,7 +5,7 @@ import json
 import time
 import urllib.error
 import urllib.request
-from typing import Any
+from typing import Any, Callable
 
 from backend.engine import compute_13s, compute_60m
 
@@ -392,6 +392,27 @@ _GEMINI_TOOLS = [
 ]
 
 
+GEMINI_FAILOVER_CHAIN = ("gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite")
+RETRYABLE_GEMINI_STATUS_CODES = frozenset({429, 503})
+
+
+class GeminiAPIError(RuntimeError):
+    """Erreur structurée retournée par l'API REST Gemini."""
+
+    def __init__(self, message: str, status_code: int | None = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.retryable = status_code in RETRYABLE_GEMINI_STATUS_CODES
+
+
+def _build_failover_candidates(preferred_model: str) -> list[str]:
+    candidates = [preferred_model]
+    for m in GEMINI_FAILOVER_CHAIN:
+        if m not in candidates:
+            candidates.append(m)
+    return candidates
+
+
 def _call_gemini_rest(api_key: str, model: str, body: dict[str, Any], timeout: int = 30) -> dict[str, Any]:
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
     data = json.dumps(body).encode("utf-8")
@@ -413,9 +434,38 @@ def _call_gemini_rest(api_key: str, model: str, body: dict[str, Any], timeout: i
             msg = json.loads(raw_err).get("error", {}).get("message", raw_err[:200])
         except Exception:
             msg = raw_err[:200] or f"HTTP {exc.code}"
-        raise RuntimeError(f"Erreur API Gemini ({exc.code}) : {msg}") from exc
+        raise GeminiAPIError(f"Erreur API Gemini ({exc.code}) : {msg}", status_code=exc.code) from exc
     except urllib.error.URLError as exc:
-        raise RuntimeError(f"Connexion Gemini impossible : {exc.reason}") from exc
+        raise GeminiAPIError(f"Connexion Gemini impossible : {exc.reason}", status_code=None) from exc
+
+
+def _call_gemini_with_failover(
+    api_key: str,
+    preferred_model: str,
+    body_builder: Callable[[str], dict[str, Any]],
+    *,
+    timeout: int = 45,
+    retry_delay: float = 0.8,
+) -> tuple[dict[str, Any], str, str]:
+    """Appelle Gemini avec 1 retry sur le modèle choisi puis repli auto sur 503/429."""
+    candidates = _build_failover_candidates(preferred_model)
+    last_exc: GeminiAPIError | None = None
+    for idx, candidate in enumerate(candidates):
+        attempts = 2 if idx == 0 else 1
+        for attempt in range(attempts):
+            try:
+                body = body_builder(candidate)
+                resp = _call_gemini_rest(api_key, candidate, body, timeout=timeout)
+                failover_from = preferred_model if candidate != preferred_model else ""
+                return resp, candidate, failover_from
+            except GeminiAPIError as exc:
+                if not exc.retryable:
+                    raise
+                last_exc = exc
+                if attempt + 1 < attempts and retry_delay > 0:
+                    time.sleep(retry_delay)
+    assert last_exc is not None
+    raise last_exc
 
 
 def _build_generation_config(model: str, *, is_test: bool = False) -> dict[str, Any]:
@@ -442,12 +492,12 @@ def _extract_visible_text(parts: list[dict[str, Any]]) -> str:
 
 def test_gemini_connection(api_key: str, model: str = "gemini-3.8-flash") -> dict[str, Any]:
     t0 = time.monotonic()
-    res = _call_gemini_rest(
+    res, actual_model, failover_from = _call_gemini_with_failover(
         api_key,
         model,
-        {
+        lambda m: {
             "contents": [{"role": "user", "parts": [{"text": "Réponds uniquement par : OK"}]}],
-            "generationConfig": _build_generation_config(model, is_test=True),
+            "generationConfig": _build_generation_config(m, is_test=True),
         },
         timeout=20,
     )
@@ -457,7 +507,18 @@ def test_gemini_connection(api_key: str, model: str = "gemini-3.8-flash") -> dic
     if cands:
         parts = (cands[0].get("content") or {}).get("parts") or []
         text = _extract_visible_text(parts)
-    return {"ok": True, "model": model, "latency_ms": latency_ms, "message": f"Connexion Gemini validée ({model} · {latency_ms} ms) — réponse : {text or 'OK'}"}
+    if failover_from:
+        msg = f"Connexion Gemini validée via repli auto ({actual_model} · {model} saturé · {latency_ms} ms) — réponse : {text or 'OK'}"
+    else:
+        msg = f"Connexion Gemini validée ({actual_model} · {latency_ms} ms) — réponse : {text or 'OK'}"
+    return {
+        "ok": True,
+        "model": actual_model,
+        "requested_model": model,
+        "failover_used": bool(failover_from),
+        "latency_ms": latency_ms,
+        "message": msg,
+    }
 
 
 def _build_system_prompt(anon_ctx: dict[str, Any], context_note: str = "") -> str:
@@ -585,6 +646,8 @@ def run_copilot_turn(
             "reply": prefix + txt,
             "mode": "offline",
             "model": "moteur-cgnc-local",
+            "requested_model": model,
+            "failover_used": False,
             "proposed_actions": [],
             "simulations": [],
             "usage": {"input_tokens": 0, "output_tokens": 0},
@@ -615,6 +678,7 @@ def run_copilot_turn(
     in_tok = 0
     out_tok = 0
     final_text = ""
+    active_model = model
 
     def _make_fr(fc_obj: dict[str, Any], name: str, result_obj: dict[str, Any]) -> dict[str, Any]:
         fr: dict[str, Any] = {"name": name, "response": {"result": result_obj}}
@@ -624,13 +688,17 @@ def run_copilot_turn(
 
     try:
         for _ in range(4):
-            body = {
-                "systemInstruction": {"parts": [{"text": sys_prompt}]},
-                "contents": contents,
-                "tools": _GEMINI_TOOLS,
-                "generationConfig": _build_generation_config(model, is_test=False),
-            }
-            resp = _call_gemini_rest(api_key, model, body, timeout=45)
+            resp, active_model, _ = _call_gemini_with_failover(
+                api_key,
+                active_model,
+                lambda m: {
+                    "systemInstruction": {"parts": [{"text": sys_prompt}]},
+                    "contents": contents,
+                    "tools": _GEMINI_TOOLS,
+                    "generationConfig": _build_generation_config(m, is_test=False),
+                },
+                timeout=45,
+            )
             usage = resp.get("usageMetadata") or {}
             in_tok += int(usage.get("promptTokenCount") or 0)
             out_tok += int(usage.get("candidatesTokenCount") or 0)
@@ -691,7 +759,9 @@ def run_copilot_turn(
         return {
             "reply": final_text,
             "mode": "gemini",
-            "model": model,
+            "model": active_model,
+            "requested_model": model,
+            "failover_used": active_model != model,
             "proposed_actions": proposed_actions,
             "simulations": simulations,
             "usage": {"input_tokens": in_tok, "output_tokens": out_tok},

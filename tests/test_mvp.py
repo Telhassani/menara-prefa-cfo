@@ -653,6 +653,78 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         self.assertEqual(res_quota["mode"], "offline")
         self.assertIn("plafond journalier atteint", res_quota["reply"])
 
+    def test_copilot_automatic_failover_on_503_and_no_failover_on_401(self) -> None:
+        from unittest.mock import patch
+        from backend.copilot import GeminiAPIError, test_gemini_connection
+        from backend.main import CopilotSettingsReq, get_copilot_settings_endpoint, update_copilot_settings_endpoint
+
+        update_copilot_settings_endpoint(
+            CopilotSettingsReq(model="gemini-3.8-flash", daily_limit=50, api_key="AIzaSyFailoverTest_123456"),
+            user=self.daf,
+        )
+
+        # 1) 503 sur 3.8 (2 tentatives) + 503 sur 3.6 -> succès sur gemini-3.5-flash-lite
+        calls_503: list[str] = []
+
+        def fake_503_then_lite(api_key, model, body, timeout=30):
+            calls_503.append(model)
+            if model in ("gemini-3.8-flash", "gemini-3.6-flash"):
+                raise GeminiAPIError("Erreur API Gemini (503) : high demand", status_code=503)
+            return {
+                "usageMetadata": {"promptTokenCount": 50, "candidatesTokenCount": 20},
+                "candidates": [{"content": {"parts": [{"text": "Réponse OK via repli auto 3.5-flash-lite."}]}}],
+            }
+
+        with patch("backend.copilot.time.sleep"), patch("backend.copilot._call_gemini_rest", side_effect=fake_503_then_lite):
+            res = copilot_chat(CopilotReq(question="Synthèse rapide 2026P"), user=self.daf)
+
+        self.assertEqual(calls_503, ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3.5-flash-lite"])
+        self.assertEqual(res["mode"], "gemini")
+        self.assertEqual(res["model"], "gemini-3.5-flash-lite")
+        self.assertEqual(res["requested_model"], "gemini-3.8-flash")
+        self.assertTrue(res["failover_used"])
+        self.assertEqual(res["message"]["meta"]["requested_model"], "gemini-3.8-flash")
+        self.assertTrue(res["message"]["meta"]["failover_used"])
+        self.assertEqual(res["settings"]["usage_today"]["requests"], 1)
+        # La préférence enregistrée en base reste intacte (gemini-3.8-flash)
+        saved_after = get_copilot_settings_endpoint(user=self.daf)["settings"]
+        self.assertEqual(saved_after["model"], "gemini-3.8-flash")
+
+        # 2) Erreur 401 -> aucun retry ni repli sur les autres modèles
+        calls_401: list[str] = []
+
+        def fake_401(api_key, model, body, timeout=30):
+            calls_401.append(model)
+            raise GeminiAPIError("Erreur API Gemini (401) : invalid key", status_code=401)
+
+        with patch("backend.copilot.time.sleep"), patch("backend.copilot._call_gemini_rest", side_effect=fake_401):
+            res_401 = copilot_chat(CopilotReq(question="Bonjour"), user=self.daf)
+
+        self.assertEqual(calls_401, ["gemini-3.8-flash"])
+        self.assertEqual(res_401["mode"], "offline")
+        self.assertFalse(res_401["failover_used"])
+        # Toujours 1 seule requête réussie comptabilisée
+        self.assertEqual(res_401["settings"]["usage_today"]["requests"], 1)
+
+        # 3) test_gemini_connection avec 503 sur 3.8 puis OK sur 3.6
+        calls_test: list[str] = []
+
+        def fake_test_failover(api_key, model, body, timeout=20):
+            calls_test.append(model)
+            if model == "gemini-3.8-flash":
+                raise GeminiAPIError("Erreur API Gemini (503) : high demand", status_code=503)
+            return {"candidates": [{"content": {"parts": [{"text": "OK"}]}}]}
+
+        with patch("backend.copilot.time.sleep"), patch("backend.copilot._call_gemini_rest", side_effect=fake_test_failover):
+            t_res = test_gemini_connection("AIzaSyFailoverTest_123456", model="gemini-3.8-flash")
+
+        self.assertEqual(calls_test, ["gemini-3.8-flash", "gemini-3.8-flash", "gemini-3.6-flash"])
+        self.assertTrue(t_res["ok"])
+        self.assertEqual(t_res["model"], "gemini-3.6-flash")
+        self.assertEqual(t_res["requested_model"], "gemini-3.8-flash")
+        self.assertTrue(t_res["failover_used"])
+        self.assertIn("repli auto", t_res["message"])
+
 
 if __name__ == "__main__":
     unittest.main()
