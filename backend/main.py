@@ -82,6 +82,15 @@ from backend.exporters import (
 )
 from backend.fixtures import TEST_KIT_SPECS, get_test_kit_file
 from backend.importers import parse_csv_balance, parse_pdf_file, parse_xlsx_file
+from backend.erp import (
+    ERP_TEST_KIT_SPECS,
+    compute_aged_summary,
+    compute_families_analytics,
+    generate_erp_key,
+    get_erp_test_kit_file,
+    hash_erp_key,
+    parse_erp_csv,
+)
 from backend.vault import (
     VAULT_QUOTA_BYTES,
     VAULT_TEST_KIT_SPECS,
@@ -322,6 +331,16 @@ class ConseilPptxReq(BaseModel):
     stress_id: str = "ref"
 
 
+class ErpKeyCreateReq(BaseModel):
+    label: str = "Connecteur ERP Menara"
+
+
+class ErpIngestReq(BaseModel):
+    source: str = "ERP Webhook"
+    aged_balances: list[dict[str, Any]] | None = None
+    analytics_families: list[dict[str, Any]] | None = None
+
+
 # ---------------------------------------------------------------------------
 # Internal Helpers
 # ---------------------------------------------------------------------------
@@ -474,6 +493,21 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         })
     vault_quota = compute_vault_quota(vault_raw)
 
+    aged_rows = [dict(r) for r in conn.execute("SELECT * FROM aged_balances ORDER BY side ASC, total_mad DESC").fetchall()]
+    fam_rows = [dict(r) for r in conn.execute("SELECT * FROM analytics_families WHERE fiscal_year = 2026 ORDER BY id ASC").fetchall()]
+    erp_aged_summary = compute_aged_summary(aged_rows, model["2026"])
+    erp_analytics_families = compute_families_analytics(fam_rows)
+    erp_keys = (
+        [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, label, key_prefix, created_by, created_at, revoked_at, last_used_at FROM erp_api_keys ORDER BY id DESC"
+            ).fetchall()
+        ]
+        if user.get("role") == "DAF"
+        else []
+    )
+
     return {
         "entity": {"name": "Menara Préfa Global", "city": "Marrakech", "group": "Menara Holding", "ca_scale": "≈700 MDH"},
         "user": user,
@@ -502,6 +536,10 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "vault_documents": vault_docs,
         "vault_quota": vault_quota,
         "vault_test_kit": VAULT_TEST_KIT_SPECS,
+        "erp_aged_summary": erp_aged_summary,
+        "erp_analytics_families": erp_analytics_families,
+        "erp_keys": erp_keys,
+        "erp_test_kit": ERP_TEST_KIT_SPECS,
         "copilot_meta": copilot_meta,
         "model": model,
         "scenario_ratios": scenario_ratios,
@@ -2458,6 +2496,190 @@ def delete_vault_doc_api(
         conn.execute("DELETE FROM vault_documents WHERE id = ?", (doc_id,))
         log_audit(conn, user, "VAULT_DELETE", "VAULT", {"doc_id": doc_id, "filename": row["filename"]})
         return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+# ---------------------------------------------------------------------------
+# Connecteur ERP (X-ERP-Key), Balance Âgée Réelle & Analytique Béton (PR #7)
+# ---------------------------------------------------------------------------
+def _apply_erp_datasets(
+    conn,
+    *,
+    source: str,
+    aged_rows: list[dict[str, Any]] | None = None,
+    fam_rows: list[dict[str, Any]] | None = None,
+) -> dict[str, int]:
+    ts = now_iso()
+    counts = {"aged_balances": 0, "analytics_families": 0}
+    if aged_rows:
+        conn.execute("DELETE FROM aged_balances")
+        for r in aged_rows:
+            side = str(r.get("side") or "AR").upper()
+            if side not in ("AR", "AP"):
+                side = "AR"
+            b0 = max(0.0, float(r.get("bucket_0_30") or 0.0))
+            b1 = max(0.0, float(r.get("bucket_31_60") or 0.0))
+            b2 = max(0.0, float(r.get("bucket_61_90") or 0.0))
+            b3 = max(0.0, float(r.get("bucket_90_plus") or 0.0))
+            tot = round(b0 + b1 + b2 + b3, 2)
+            tiers = str(r.get("tiers") or "").strip()[:120]
+            if not tiers:
+                continue
+            conn.execute(
+                """INSERT INTO aged_balances(
+                    side, tiers, ice, bucket_0_30, bucket_31_60, bucket_61_90, bucket_90_plus, total_mad, source, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+                (side, tiers, str(r.get("ice") or "—")[:32], b0, b1, b2, b3, tot, source[:60], ts),
+            )
+            counts["aged_balances"] += 1
+    if fam_rows:
+        for r in fam_rows:
+            fam = str(r.get("family") or "").strip()[:80]
+            if not fam:
+                continue
+            conn.execute(
+                """INSERT INTO analytics_families(
+                    fiscal_year, family, ca_budget, ca_reel, cout_budget, cout_reel, updated_at
+                ) VALUES (2026,?,?,?,?,?,?)
+                ON CONFLICT(family) DO UPDATE SET
+                    ca_budget=excluded.ca_budget,
+                    ca_reel=excluded.ca_reel,
+                    cout_budget=excluded.cout_budget,
+                    cout_reel=excluded.cout_reel,
+                    updated_at=excluded.updated_at""",
+                (
+                    fam,
+                    max(0.0, float(r.get("ca_budget") or 0.0)),
+                    max(0.0, float(r.get("ca_reel") or 0.0)),
+                    max(0.0, float(r.get("cout_budget") or 0.0)),
+                    max(0.0, float(r.get("cout_reel") or 0.0)),
+                    ts,
+                ),
+            )
+            counts["analytics_families"] += 1
+    return counts
+
+
+@app.get("/api/erp/keys")
+def list_erp_keys_api(user: dict[str, Any] = Depends(require_daf)) -> dict[str, Any]:
+    with get_conn() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT id, label, key_prefix, created_by, created_at, revoked_at, last_used_at FROM erp_api_keys ORDER BY id DESC"
+            ).fetchall()
+        ]
+    return {"keys": rows}
+
+
+@app.post("/api/erp/keys")
+def create_erp_key_api(
+    req: ErpKeyCreateReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    label = (req.label or "Connecteur ERP Menara").strip()[:80] or "Connecteur ERP Menara"
+    raw_key, key_hash, key_prefix = generate_erp_key()
+    ts = now_iso()
+    with get_conn() as conn:
+        cur = conn.execute(
+            "INSERT INTO erp_api_keys(label, key_hash, key_prefix, created_by, created_at) VALUES (?,?,?,?,?)",
+            (label, key_hash, key_prefix, user["full_name"], ts),
+        )
+        key_id = cur.lastrowid
+        log_audit(conn, user, "ERP_KEY_CREATED", "ERP", {"key_id": key_id, "label": label, "prefix": key_prefix})
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+    return {"id": key_id, "label": label, "key_prefix": key_prefix, "api_key": raw_key, "workspace": ws}
+
+
+@app.delete("/api/erp/keys/{key_id}")
+def revoke_erp_key_api(
+    key_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    ts = now_iso()
+    with get_conn() as conn:
+        row = conn.execute("SELECT id, label, key_prefix FROM erp_api_keys WHERE id = ?", (key_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Clé API ERP introuvable.")
+        conn.execute("UPDATE erp_api_keys SET revoked_at = ? WHERE id = ?", (ts, key_id))
+        log_audit(conn, user, "ERP_KEY_REVOKED", "ERP", {"key_id": key_id, "label": row["label"], "prefix": row["key_prefix"]})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/erp/ingest")
+def erp_webhook_ingest_api(
+    req: ErpIngestReq,
+    x_erp_key: str | None = Header(default=None),
+) -> dict[str, Any]:
+    raw_key = (x_erp_key or "").strip() if isinstance(x_erp_key, str) else ""
+    if not raw_key:
+        raise HTTPException(status_code=401, detail="En-tête X-ERP-Key manquant.")
+    kh = hash_erp_key(raw_key)
+    ts = now_iso()
+    with get_conn() as conn:
+        key_row = conn.execute(
+            "SELECT * FROM erp_api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+            (kh,),
+        ).fetchone()
+        if not key_row:
+            raise HTTPException(status_code=401, detail="Clé X-ERP-Key invalide ou révoquée.")
+        if not req.aged_balances and not req.analytics_families:
+            raise HTTPException(status_code=400, detail="Aucune donnée (aged_balances ou analytics_families) fournie.")
+        counts = _apply_erp_datasets(
+            conn,
+            source=req.source or key_row["label"],
+            aged_rows=req.aged_balances,
+            fam_rows=req.analytics_families,
+        )
+        conn.execute("UPDATE erp_api_keys SET last_used_at = ? WHERE id = ?", (ts, key_row["id"]))
+        log_audit(
+            conn,
+            {"full_name": f"ERP ({key_row['label']})", "role": "SYSTEM"},
+            "ERP_WEBHOOK_INGEST",
+            "ERP",
+            {"key_prefix": key_row["key_prefix"], **counts},
+        )
+    return {"status": "ok", "key_label": key_row["label"], "ingested": counts}
+
+
+@app.post("/api/erp/import-file")
+async def erp_import_file_api(
+    file: UploadFile | None = File(default=None),
+    test_kit_id: str | None = Form(default=None),
+    dataset: str = Form(default="aged_balances"),
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    ds = dataset if isinstance(dataset, str) else "aged_balances"
+    if test_kit_id:
+        try:
+            ds, filename, raw_bytes = get_erp_test_kit_file(test_kit_id.strip())
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif file is not None:
+        filename = Path(file.filename or "erp.csv").name
+        raw_bytes = await file.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Fichier ERP vide.")
+    else:
+        raise HTTPException(status_code=400, detail="Veuillez sélectionner un fichier CSV ERP ou un kit de test.")
+
+    try:
+        rows = parse_erp_csv(raw_bytes, ds)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    with get_conn() as conn:
+        counts = _apply_erp_datasets(
+            conn,
+            source=f"CSV ({filename})",
+            aged_rows=rows if ds == "aged_balances" else None,
+            fam_rows=rows if ds == "analytics_families" else None,
+        )
+        log_audit(conn, user, "ERP_FILE_IMPORT", "ERP", {"filename": filename, "dataset": ds, **counts})
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+    return {"dataset": ds, "ingested": counts, "workspace": ws}
 
 
 # Monter le Frontend SPA sur /

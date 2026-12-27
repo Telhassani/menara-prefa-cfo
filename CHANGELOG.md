@@ -2,6 +2,17 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.8.0] — 2026-12-27 (PR #7)
+### Ajouté
+- **Connecteur ERP (`X-ERP-Key`), Balance Âgée Réelle & Analytique Familles Béton** (`backend/erp.py`, `backend/db.py`, `backend/main.py`, `frontend/api.js`, `frontend/app.js`) :
+  - **Gestion sécurisée des clés API ERP (`X-ERP-Key`)** (`GET/POST /api/erp/keys`, `DELETE /api/erp/keys/{id}`, exclusif `DAF`) : génération aléatoire (`mp_erp_...`), stockage haché SHA-256 uniquement, révocation immédiate et suivi `last_used_at`.
+  - **Webhook d'ingestion ERP** (`POST /api/erp/ingest` authentifié par `X-ERP-Key`) + **Import CSV / Kits de test ERP** (`POST /api/erp/import-file`).
+  - **Balance Âgée Réelle AR / AP & DSO / DPO calculés** (`Trésorerie 13S → Balance Âgée AR / AP`) : comparaison DSO/DPO réel ERP vs modèle 2026P, ventilation `0–30 j` / `31–60 j` / `61–90 j` / `> 90 j`, filtres AR/AP et top retards BTP.
+  - **Analytique 4 Familles Béton Préfabriqué** (`États & Ratios → Budget vs Réel`) : `Poutrelles / Hourdis`, `Bordures / Pavés`, `Agglos`, `BPE` avec CA, Marge Brute et écarts Budget vs Réel.
+  - Nouvel onglet **Connecteur ERP** dans **Données & Audit** avec générateur de clé, commande `curl` prête à l'emploi et kits de test 1-clic.
+- **Cache-busting frontend** : passage à `?v=15`.
+- **Tests unitaires** : ajout de `test_erp_webhook_x_erp_key_aged_dso_dpo_and_precast_analytics` (`22/22`).
+
 ## [2.7.0] — 2026-12-27 (PR #6)
 ### Ajouté
 - **Coffre Documentaire & OCR IA PDF (quota strict 150 Mo VPS)** (`backend/vault.py`, `backend/db.py`, `backend/main.py`, `.dockerignore`, `frontend/api.js`, `frontend/app.js`) :

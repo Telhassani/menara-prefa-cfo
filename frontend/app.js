@@ -1,13 +1,13 @@
-import { api } from './api.js?v=14';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=14';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=14';
+import { api } from './api.js?v=15';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=15';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=15';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=14';
+} from './copilot.js?v=15';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -98,6 +98,8 @@ const ui = {
   vaultYearFilter: 'ALL',
   vaultUploadPole: 'AUTO',
   vaultUseAi: false,
+  erpAgedFilter: 'ALL',
+  erpLastCreatedKey: null,
   ctrlFilter: 'Tous',
   lastImportReport: null,
   importStep: 1,
@@ -880,7 +882,51 @@ function renderEtats() {
   } else if (ui.etatsTab === 'budget') {
     const b = ui.ws.active_scenario.budget_2026, t26 = model['2026'].totals;
     const rows = [['Chiffre d\'affaires HT', 'ca', t26.ca], ['Achats consommés (612)', 'mat', t26.achats], ['Charges externes (613/614)', 'ext', t26.externes], ['Charges personnel (617)', 'pers', t26.personnel], ['EBE / EBITDA', 'ebe', t26.ebe], ['Résultat net', 'rn', t26.rn], ['Trésorerie nette', 'tn', t26.tn]];
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Budget 2026 vs Modèle Actif (MAD)</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[620px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Rubrique</th><th class="py-2.5 px-3 text-right">Modèle 2026P</th><th class="py-2.5 px-3 text-right">Budget Validé (MAD)</th><th class="py-2.5 px-3 text-right">Écart (${ui.unit})</th><th class="py-2.5 px-4 text-right">Écart %</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const bv = Number(b[k] || 0); const d = mod - bv; const pct = bv ? (d / bv) * 100 : 0; return `<tr class="hover:bg-[var(--card-subtle)]"><td class="py-2.5 px-4 font-medium">${l}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(mod)}</td><td class="py-1.5 px-2 text-right"><div class="editable-chip" style="width:142px;"><input ${ro} class="fin-num-input" type="text" inputmode="numeric" value="${fmtPlainInt(bv)}" onchange="appActions.updateBudget('${k}',this.value)" /><span class="edit-ico">${ICONS.edit}</span></div></td><td class="py-2.5 px-3 text-right font-mono tabular font-semibold">${fmtMoney(d)}</td><td class="py-2.5 px-4 text-right font-mono tabular" style="color:${Math.abs(pct) > 10 ? 'var(--warning)' : 'var(--foreground)'};">${fmtSignedPct(pct)}</td></tr>`; }).join('')}</tbody></table></div></div>`;
+    const fam = ui.ws.erp_analytics_families || { items: [], totals: {} };
+    const fItems = fam.items || [];
+    const fTot = fam.totals || {};
+    const famHtml = fItems.length ? `
+      <div class="surface-elevated rounded-2xl overflow-hidden mt-4">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
+          <div>
+            <span class="font-bold text-[14px]">Analytique Familles Béton Préfabriqué — 2026 (${ui.unit})</span>
+            <span class="ml-2" style="color:var(--muted-foreground);">CA, Marge Brute &amp; Écarts Budget vs Réel ERP</span>
+          </div>
+          ${!isReadOnly() ? `<button onclick="appActions.importErpKit('erp_families_beton_csv')" class="px-3 h-7 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Synchro Kit Analytique ERP</button>` : ''}
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[760px]">
+          <thead><tr class="bg-[var(--card)]">
+            <th class="py-2.5 px-4 text-left">Famille Produit</th>
+            <th class="py-2.5 px-2.5 text-right">CA Budget</th>
+            <th class="py-2.5 px-2.5 text-right">CA Réel ERP</th>
+            <th class="py-2.5 px-2.5 text-right">Écart CA %</th>
+            <th class="py-2.5 px-2.5 text-right">Marge Budget</th>
+            <th class="py-2.5 px-2.5 text-right">Marge Réelle</th>
+            <th class="py-2.5 px-4 text-right">Taux Marge</th>
+          </tr></thead>
+          <tbody>
+            ${fItems.map(f => `<tr class="hover:bg-[var(--card-subtle)]">
+              <td class="py-2.5 px-4 font-semibold">${escHtml(f.family)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular">${fmtMoney(f.ca_budget)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-semibold">${fmtMoney(f.ca_reel)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-semibold" style="color:${f.ca_var >= 0 ? 'var(--success)' : 'var(--error)'};">${fmtSignedPct(f.ca_var_pct)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular">${fmtMoney(f.marge_budget)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-semibold" style="color:${f.marge_var >= 0 ? 'var(--success)' : 'var(--warning)'};">${fmtMoney(f.marge_reel)}</td>
+              <td class="py-2.5 px-4 text-right font-mono tabular font-bold">${String(f.marge_pct_reel).replace('.', ',')} % <span class="font-normal text-[11px]" style="color:var(--subtle-foreground);">(vs ${String(f.marge_pct_budget).replace('.', ',')} %)</span></td>
+            </tr>`).join('')}
+            <tr class="row-total">
+              <td class="py-2.5 px-4 font-bold">TOTAL PRÉFABRIQUÉ &amp; BPE</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-bold">${fmtMoney(fTot.ca_budget || 0)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-bold">${fmtMoney(fTot.ca_reel || 0)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-bold" style="color:${(fTot.ca_var || 0) >= 0 ? 'var(--success)' : 'var(--error)'};">${fmtSignedPct(fTot.ca_var_pct || 0)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-bold">${fmtMoney(fTot.marge_budget || 0)}</td>
+              <td class="py-2.5 px-2.5 text-right font-mono tabular font-bold">${fmtMoney(fTot.marge_reel || 0)}</td>
+              <td class="py-2.5 px-4 text-right font-mono tabular font-bold">${String(fTot.marge_pct_reel || 0).replace('.', ',')} %</td>
+            </tr>
+          </tbody>
+        </table></div>
+      </div>` : '';
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Budget 2026 vs Modèle Actif (MAD)</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[620px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Rubrique</th><th class="py-2.5 px-3 text-right">Modèle 2026P</th><th class="py-2.5 px-3 text-right">Budget Validé (MAD)</th><th class="py-2.5 px-3 text-right">Écart (${ui.unit})</th><th class="py-2.5 px-4 text-right">Écart %</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const bv = Number(b[k] || 0); const d = mod - bv; const pct = bv ? (d / bv) * 100 : 0; return `<tr class="hover:bg-[var(--card-subtle)]"><td class="py-2.5 px-4 font-medium">${l}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(mod)}</td><td class="py-1.5 px-2 text-right"><div class="editable-chip" style="width:142px;"><input ${ro} class="fin-num-input" type="text" inputmode="numeric" value="${fmtPlainInt(bv)}" onchange="appActions.updateBudget('${k}',this.value)" /><span class="edit-ico">${ICONS.edit}</span></div></td><td class="py-2.5 px-3 text-right font-mono tabular font-semibold">${fmtMoney(d)}</td><td class="py-2.5 px-4 text-right font-mono tabular" style="color:${Math.abs(pct) > 10 ? 'var(--warning)' : 'var(--foreground)'};">${fmtSignedPct(pct)}</td></tr>`; }).join('')}</tbody></table></div></div>${famHtml}`;
   } else if (ui.etatsTab === 'cloture') {
     content = renderClotureMensuelle();
   } else {
@@ -1192,9 +1238,50 @@ function renderTreso() {
   } else {
     const ar = ui.ws.active_scenario.ar_profile, ap = ui.ws.active_scenario.ap_profile;
     const arSum = ar.m0 + ar.m1 + ar.m2 + ar.m3 + ar.loss, apSum = ap.m0 + ap.m1 + ap.m2 + ap.m3 + ap.loss;
-    const aging = [['3421 · Clients BTP', 62.4e6, 28.1e6, 14.2e6, 4.8e6, 2.1e6], ['3425 · Clients douteux', 0, 0, 1.8e6, 2.4e6, 3.6e6], ['3427 · Retenues garantie BTP', 18.5e6, 4.2e6, 2.1e6, 1.6e6, 3.4e6], ['4411 · Fournisseurs', 48.2e6, 19.4e6, 8.6e6, 1.2e6, 0]];
+    const aged = ui.ws.erp_aged_summary || { rows: [], ar: { total: 0, overdue_60_plus: 0 }, ap: { total: 0, overdue_60_plus: 0 }, dso_real: 0, dso_model: 0, dpo_real: 0, dpo_model: 0 };
+    const agedRows = (aged.rows || []).filter(r => ui.erpAgedFilter === 'ALL' || r.side === ui.erpAgedFilter);
+    const dsoDiff = (aged.dso_real - aged.dso_model).toFixed(1).replace('.', ',');
+    const dpoDiff = (aged.dpo_real - aged.dpo_model).toFixed(1).replace('.', ',');
     content = `
-      <div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Balance Âgée Multi-Comptes (${ui.unit})</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[700px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Compte CGNC</th><th class="py-2.5 px-2.5 text-right">Non échu</th><th class="py-2.5 px-2.5 text-right">1–30 j</th><th class="py-2.5 px-2.5 text-right">31–60 j</th><th class="py-2.5 px-2.5 text-right">61–90 j</th><th class="py-2.5 px-2.5 text-right">&gt; 90 j</th><th class="py-2.5 px-4 text-right">Total</th></tr></thead><tbody>${aging.map(r => { const vals = r.slice(1); const tot = vals.reduce((a, b) => a + b, 0); return `<tr><td class="py-2.5 px-4 font-semibold">${r[0]}</td>${vals.map(v => `<td class="py-2.5 px-2.5 text-right font-mono tabular">${fmtMoney(v)}</td>`).join('')}<td class="py-2.5 px-4 text-right font-mono tabular font-bold bg-[var(--card-subtle)]">${fmtMoney(tot)}</td></tr>`; }).join('')}</tbody></table></div></div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
+        ${[
+          ['DSO Réel ERP', `${String(aged.dso_real).replace('.', ',')} j`, `Modèle : ${String(aged.dso_model).replace('.', ',')} j (${aged.dso_real >= aged.dso_model ? '+' : ''}${dsoDiff} j)`, aged.dso_real > aged.dso_model + 5 ? 'tint-warning' : 'tint-success'],
+          ['DPO Réel ERP', `${String(aged.dpo_real).replace('.', ',')} j`, `Modèle : ${String(aged.dpo_model).replace('.', ',')} j (${aged.dpo_real >= aged.dpo_model ? '+' : ''}${dpoDiff} j)`, 'tint-primary'],
+          ['Créances Clients (AR)', fmtMoney(aged.ar?.total || 0, true), `Échu > 60 j : ${fmtMoney(aged.ar?.overdue_60_plus || 0, true)}`, (aged.ar?.overdue_60_plus || 0) > 15e6 ? 'tint-error' : 'tint-warning'],
+          ['Dettes Fournisseurs (AP)', fmtMoney(aged.ap?.total || 0, true), `Échu > 60 j : ${fmtMoney(aged.ap?.overdue_60_plus || 0, true)}`, 'tint-neutral'],
+        ].map(([l, v, s, cls]) => `<div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">${l}</div><div class="text-xl font-mono font-bold tabular mt-1">${v}</div><div class="inline-flex mt-2 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${cls}">${s}</div></div>`).join('')}
+      </div>
+      <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-bold text-[14px] mr-2">Balance Âgée Réelle ERP (${agedRows.length} tiers · ${ui.unit})</span>
+            ${[['ALL', 'AR + AP'], ['AR', 'Clients (AR)'], ['AP', 'Fournisseurs (AP)']].map(([k, l]) => `<button onclick="appActions.setErpAgedFilter('${k}')" class="px-2.5 h-7 rounded-full border font-semibold ${ui.erpAgedFilter === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)]'}">${l}</button>`).join('')}
+          </div>
+          ${!isReadOnly() ? `<div class="flex flex-wrap items-center gap-2"><button onclick="appActions.importErpKit('erp_aged_ar_ap_csv')" class="px-3 h-7 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Synchro Kit ERP AR/AP</button><button onclick="appActions.openErpTab()" class="px-2.5 h-7 rounded-lg border tint-primary font-semibold">Connecteur ERP →</button></div>` : ''}
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[760px]">
+          <thead><tr class="bg-[var(--card)]">
+            <th class="py-2.5 px-3 text-center">Type</th>
+            <th class="py-2.5 px-3 text-left">Tiers &amp; ICE</th>
+            <th class="py-2.5 px-2.5 text-right">0–30 j</th>
+            <th class="py-2.5 px-2.5 text-right">31–60 j</th>
+            <th class="py-2.5 px-2.5 text-right">61–90 j</th>
+            <th class="py-2.5 px-2.5 text-right">&gt; 90 j</th>
+            <th class="py-2.5 px-4 text-right">Total</th>
+          </tr></thead>
+          <tbody>
+            ${agedRows.map(r => `<tr class="hover:bg-[var(--card-subtle)]">
+              <td class="py-2 px-3 text-center"><span class="px-2 py-0.5 rounded-full border font-mono font-semibold ${r.side === 'AR' ? 'tint-primary' : 'tint-warning'}">${escHtml(r.side)}</span></td>
+              <td class="py-2 px-3"><div class="font-semibold">${escHtml(r.tiers)}</div><div class="text-[11px] font-mono" style="color:var(--subtle-foreground);">ICE ${escHtml(r.ice)} · ${escHtml(r.source)}</div></td>
+              <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(r.bucket_0_30)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(r.bucket_31_60)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular" style="${r.bucket_61_90 > 0 ? 'color:var(--warning);font-weight:600;' : ''}">${fmtMoney(r.bucket_61_90)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular" style="${r.bucket_90_plus > 0 ? 'color:var(--error);font-weight:700;' : ''}">${fmtMoney(r.bucket_90_plus)}</td>
+              <td class="py-2 px-4 text-right font-mono tabular font-bold bg-[var(--card-subtle)]">${fmtMoney(r.total_mad)}</td>
+            </tr>`).join('')}
+          </tbody>
+        </table></div>
+      </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${[['ar_profile', 'Profil Encaissement AR (%)', ar, arSum], ['ap_profile', 'Profil Décaissement AP (%)', ap, apSum]].map(([who, title, obj, sum]) => `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex justify-between text-xs"><span class="font-bold">${title}</span><span class="font-mono font-bold" style="color:${Math.abs(sum - 100) < 0.01 ? 'var(--success)' : 'var(--error)'};">Total = ${sum} %</span></div><table class="w-full exec-table border-collapse"><tbody>${[['m0', 'M (échéance)'], ['m1', 'M+1 (+30 j)'], ['m2', 'M+2 (+60 j)'], ['m3', 'M+3 (+90 j)'], ['loss', 'Perte / écart']].map(([k, l]) => `<tr><td class="py-2 px-4">${l}</td><td class="py-1 px-4 text-right"><div class="editable-chip py-0.5 px-1.5" style="width:92px;"><input ${ro} class="fin-num-input" type="number" value="${obj[k]}" onchange="appActions.updateProfile('${who}','${k}',this.value)" /></div></td></tr>`).join('')}</tbody></table></div>`).join('')}</div>`;
   }
   return `<div class="flex flex-wrap items-end justify-between gap-2"><div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Graphique synchronisé à 2 bandes (Solde + Flux nets), 5 Stress Tests et lignes AWB / BCP</p></div>${aiBtn('Diagnostiquer 13S IA', 'Diagnostique ma trésorerie 13 semaines (Référence vs Stress combiné), identifie le point bas et propose un plan d’action cash.', 'treso', 'Trésorerie 13S')}</div>${kpis}${tabs}${content}`;
@@ -1758,6 +1845,73 @@ function renderVaultTab() {
     </div>`;
 }
 
+function renderErpTab() {
+  const isDaf = ui.ws.user?.role === 'DAF';
+  const ro = isReadOnly();
+  const keys = ui.ws.erp_keys || [];
+  const kits = ui.ws.erp_test_kit || [];
+  const origin = window.location.origin;
+  const sampleKey = ui.erpLastCreatedKey || 'mp_erp_VOTRE_CLE_ICI';
+  const curlCmd = `curl -X POST "${origin}/api/erp/ingest" \\\n  -H "Content-Type: application/json" \\\n  -H "X-ERP-Key: ${sampleKey}" \\\n  -d '{"source":"Sage/Odoo Menara","aged_balances":[{"side":"AR","tiers":"SGTM","ice":"001521004000018","bucket_0_30":25000000,"bucket_31_60":9000000,"bucket_61_90":3000000,"bucket_90_plus":1000000}]}'`;
+
+  return `
+    <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-4 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-[15px] font-bold">Connecteur ERP — Webhook Sécurisé (<code class="font-mono">X-ERP-Key</code>) &amp; Import CSV</h2>
+          <p class="mt-0.5" style="color:var(--muted-foreground);">Alimentez automatiquement la Balance Âgée AR/AP (DSO/DPO réel) et l'Analytique Familles Béton depuis l'ERP Menara Préfa (Sage, Odoo, SAP, Navision).</p>
+        </div>
+        ${isDaf ? `<form onsubmit="appActions.createErpKey(event)" class="flex items-center gap-2"><input id="erpKeyLabelInp" placeholder="Nom clé (ex: ERP Marrakech)" class="h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 text-xs" /><button type="submit" class="px-3 h-8 rounded-lg font-semibold whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);">+ Générer clé ERP</button></form>` : ''}
+      </div>
+
+      ${ui.erpLastCreatedKey ? `
+      <div class="p-3.5 rounded-xl border tint-warning space-y-1.5">
+        <div class="font-bold">Nouvelle clé <code class="font-mono">X-ERP-Key</code> générée (affichée une seule fois — copiez-la maintenant) :</div>
+        <div class="flex flex-wrap items-center gap-2">
+          <code class="px-2.5 py-1 rounded bg-[var(--card)] border border-[var(--card-border)] font-mono text-xs break-all">${escHtml(ui.erpLastCreatedKey)}</code>
+          <button onclick="appActions.copyErpKey()" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Copier</button>
+        </div>
+      </div>` : ''}
+
+      ${!ro ? `
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <label class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] cursor-pointer font-semibold">
+          ${ICONS.upload}<span>Importer CSV Balance Âgée…</span>
+          <input type="file" accept=".csv,.txt" class="hidden" onchange="appActions.uploadErpFile(this,'aged_balances')" />
+        </label>
+        <label class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] cursor-pointer font-semibold">
+          ${ICONS.upload}<span>Importer CSV Familles Béton…</span>
+          <input type="file" accept=".csv,.txt" class="hidden" onchange="appActions.uploadErpFile(this,'analytics_families')" />
+        </label>
+        <span class="opacity-50">|</span>
+        ${kits.map(k => `<button onclick="appActions.importErpKit('${escAttr(k.id)}')" title="${escAttr(k.description)}" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] font-semibold">${escHtml(k.label)}</button>`).join('')}
+      </div>` : ''}
+    </div>
+
+    ${isDaf ? `
+    <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] font-bold text-[14px]">Clés API ERP (<code class="font-mono">X-ERP-Key</code>) — ${keys.length} clé(s)</div>
+      ${keys.length === 0 ? `<div class="p-5 text-center" style="color:var(--muted-foreground);">Aucune clé API générée. Créez une clé ci-dessus pour autoriser les envois automatiques vers <code class="font-mono">POST /api/erp/ingest</code>.</div>` : `
+      <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[640px]">
+        <thead><tr class="bg-[var(--card)]"><th class="py-2 px-4 text-left">Libellé</th><th class="py-2 px-3 text-left">Préfixe</th><th class="py-2 px-3 text-left">Dernière utilisation</th><th class="py-2 px-3 text-center">Statut</th><th class="py-2 px-4 text-right">Action</th></tr></thead>
+        <tbody>
+          ${keys.map(k => `<tr>
+            <td class="py-2.5 px-4 font-semibold">${escHtml(k.label)}</td>
+            <td class="py-2.5 px-3 font-mono">${escHtml(k.key_prefix)}…</td>
+            <td class="py-2.5 px-3 font-mono" style="color:var(--muted-foreground);">${escHtml((k.last_used_at || 'Jamais').replace('T', ' ').replace('Z', ''))}</td>
+            <td class="py-2.5 px-3 text-center"><span class="px-2 py-0.5 rounded-full border font-semibold ${k.revoked_at ? 'tint-error' : 'tint-success'}">${k.revoked_at ? 'Révoquée' : 'Active'}</span></td>
+            <td class="py-2.5 px-4 text-right">${!k.revoked_at ? `<button onclick="appActions.revokeErpKey(${k.id})" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--error)]">Révoquer</button>` : '—'}</td>
+          </tr>`).join('')}
+        </tbody>
+      </table></div>`}
+    </div>` : `<div class="p-3 rounded-xl border tint-neutral text-xs">La gestion des clés API <code class="font-mono">X-ERP-Key</code> est réservée au profil <strong>DAF</strong>.</div>`}
+
+    <div class="surface-elevated rounded-2xl p-4 space-y-2 text-xs">
+      <div class="font-bold">Exemple d'appel Webhook ERP (<code class="font-mono">POST /api/erp/ingest</code>)</div>
+      <pre class="p-3 rounded-xl bg-[var(--background)] border border-[var(--card-border)] font-mono text-[11px] overflow-x-auto leading-relaxed">${escHtml(curlCmd)}</pre>
+    </div>`;
+}
+
 // -------------------- PILIER 5 : DONNÉES, IMPORT GUIDÉ, SAUVEGARDES & AUDIT --------------------
 function renderAudit() {
   const snapsCnt = (ui.ws.snapshots || []).length;
@@ -1765,6 +1919,7 @@ function renderAudit() {
   const tabs = underlineTabs([
     ['import', 'Import Guidé & Kit Test'],
     ['vault', `Coffre & OCR PDF${vaultCnt ? ` (${vaultCnt})` : ''}`],
+    ['erp', 'Connecteur ERP'],
     ['mapping', 'Mapping CGNC'],
     ['controles', `Contrôles (${ui.ws.controls.passed}/${ui.ws.controls.total})`],
     ['backups', `Sauvegardes${snapsCnt ? ` (${snapsCnt})` : ''}`],
@@ -1775,6 +1930,8 @@ function renderAudit() {
     body = renderImportWizard();
   } else if (ui.auditTab === 'vault') {
     body = renderVaultTab();
+  } else if (ui.auditTab === 'erp') {
+    body = renderErpTab();
   } else if (ui.auditTab === 'mapping') {
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
@@ -3037,6 +3194,57 @@ window.appActions = {
   },
   deleteVaultDoc(docId) {
     applyWorkspace(api.deleteVaultDoc(docId, ui.stressId), 'Document supprimé du coffre');
+  },
+  openErpTab() {
+    ui.activePillar = 'audit';
+    ui.auditTab = 'erp';
+    ui.fullPilotes = false;
+    renderAll();
+  },
+  setErpAgedFilter(val) {
+    ui.erpAgedFilter = val;
+    renderMain();
+  },
+  async createErpKey(e) {
+    e.preventDefault();
+    const inp = document.getElementById('erpKeyLabelInp');
+    const label = (inp ? inp.value.trim() : '') || 'Connecteur ERP Menara';
+    try {
+      const res = await api.createErpKey(label, ui.stressId);
+      ui.erpLastCreatedKey = res.api_key;
+      ui.ws = res.workspace;
+      renderAll();
+      showToast(`Clé ERP « ${res.label} » générée — copiez-la maintenant`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  copyErpKey() {
+    if (!ui.erpLastCreatedKey) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(ui.erpLastCreatedKey).then(() => showToast('Clé X-ERP-Key copiée')).catch(() => showToast('Sélectionnez et copiez la clé manuellement', true));
+    }
+  },
+  revokeErpKey(keyId) {
+    ui.erpLastCreatedKey = null;
+    applyWorkspace(api.revokeErpKey(keyId, ui.stressId), 'Clé API ERP révoquée');
+  },
+  async importErpKit(kitId) {
+    try {
+      const res = await api.importErpFile({ testKitId: kitId, stressId: ui.stressId });
+      ui.ws = res.workspace;
+      renderAll();
+      showToast(`Synchronisation ERP (${res.dataset}) effectuée`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  async uploadErpFile(inp, dataset) {
+    const file = inp.files && inp.files[0];
+    inp.value = '';
+    if (!file) return;
+    try {
+      const res = await api.importErpFile({ file, dataset, stressId: ui.stressId });
+      ui.ws = res.workspace;
+      renderAll();
+      showToast(`Fichier ERP (${dataset}) importé avec succès`);
+    } catch (err) { showToast(err.message, true); }
   },
 };
 
