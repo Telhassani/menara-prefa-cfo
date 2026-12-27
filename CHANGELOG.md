@@ -2,6 +2,18 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.5.0] — 2026-12-27 (PR #4)
+### Ajouté
+- **Banques AWB / BCP & Rapprochement Quotidien** (`backend/banks.py`, `backend/db.py`, `backend/main.py`, `frontend/api.js`, `frontend/app.js`) :
+  - **Import multi-formats** : CSV AWB/BCP (séparateur `;`/`,`, décimales FR), SWIFT MT940 (`.sta`/`.mt940`), OFX et relevés PDF (`POST /api/banks/import`).
+  - **Déduplication stricte par empreinte SHA-256** (`dedup_hash UNIQUE`) empêchant toute double importation d'écritures.
+  - **Rapprochement assisté S1 & Loi 69-21** (`score_bank_matches`, `POST /api/banks/reconcile`, `POST /api/banks/reconcile/bulk`) : score de confiance `0–100 %` (montant, banque, reconnaissance tiers), validation unitaire ou en masse `≥ 90 %`, soldage automatique de l'échéancier S1 et extinction des alertes Loi 69-21.
+  - **Synchronisation 1-clic de la position matinale** (`POST /api/banks/apply-morning-position`) mettant à jour `awb_matin` / `bcp_matin` depuis les derniers soldes de clôture importés, plus indicateurs **Réalisé vs Prévu S1**.
+  - **Kit de test bancaire intégré** (`Releve_AWB_MenaraPrefa_S1.csv` avec 1 doublon délibéré + `Releve_BCP_MenaraPrefa_S1.mt940`).
+  - **RBAC dédié** (`require_treasury_write`) : écriture réservée `DAF` et `TRESORIER`, lecture seule pour `COMPTABLE` et `LECTURE`.
+- **Cache-busting frontend** : passage à `?v=12`.
+- **Tests unitaires** : ajout de `test_banks_import_dedup_assisted_reconciliation_and_rbac` (`19/19`).
+
 ## [2.4.1] — 2026-12-27 (PR #3)
 ### Ajouté & Corrigé
 - **Installation à distance de modèles Ollama depuis iPhone / navigateur** (`POST /api/copilot/local/pull` + `GET /api/copilot/local/pull/status`, exclusif `DAF`, garde anti-SSRF) :

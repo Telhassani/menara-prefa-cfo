@@ -320,6 +320,39 @@ def init_db() -> None:
                 input_tokens INTEGER NOT NULL DEFAULT 0,
                 output_tokens INTEGER NOT NULL DEFAULT 0
             );
+
+            CREATE TABLE IF NOT EXISTS bank_statements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                bank TEXT NOT NULL CHECK(bank IN ('AWB','BCP')),
+                filename TEXT NOT NULL,
+                fmt TEXT NOT NULL,
+                period_start TEXT NOT NULL,
+                period_end TEXT NOT NULL,
+                opening_balance REAL,
+                closing_balance REAL,
+                tx_count INTEGER NOT NULL DEFAULT 0,
+                dup_count INTEGER NOT NULL DEFAULT 0,
+                imported_by TEXT NOT NULL,
+                imported_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS bank_transactions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                statement_id INTEGER NOT NULL REFERENCES bank_statements(id) ON DELETE CASCADE,
+                bank TEXT NOT NULL CHECK(bank IN ('AWB','BCP')),
+                tx_date TEXT NOT NULL,
+                value_date TEXT NOT NULL,
+                label TEXT NOT NULL,
+                reference TEXT NOT NULL DEFAULT '',
+                amount_mad REAL NOT NULL,
+                direction TEXT NOT NULL CHECK(direction IN ('IN','OUT')),
+                dedup_hash TEXT UNIQUE NOT NULL,
+                status TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK(status IN ('UNMATCHED','MATCHED','IGNORED')),
+                matched_schedule_id INTEGER REFERENCES week_schedule(id) ON DELETE SET NULL,
+                match_score INTEGER NOT NULL DEFAULT 0,
+                matched_by TEXT,
+                matched_at TEXT
+            );
             """
         )
         _ensure_schema_migrations(conn)
@@ -384,6 +417,39 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             request_count INTEGER NOT NULL DEFAULT 0,
             input_tokens INTEGER NOT NULL DEFAULT 0,
             output_tokens INTEGER NOT NULL DEFAULT 0
+        );
+
+        CREATE TABLE IF NOT EXISTS bank_statements (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bank TEXT NOT NULL CHECK(bank IN ('AWB','BCP')),
+            filename TEXT NOT NULL,
+            fmt TEXT NOT NULL,
+            period_start TEXT NOT NULL,
+            period_end TEXT NOT NULL,
+            opening_balance REAL,
+            closing_balance REAL,
+            tx_count INTEGER NOT NULL DEFAULT 0,
+            dup_count INTEGER NOT NULL DEFAULT 0,
+            imported_by TEXT NOT NULL,
+            imported_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS bank_transactions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            statement_id INTEGER NOT NULL REFERENCES bank_statements(id) ON DELETE CASCADE,
+            bank TEXT NOT NULL CHECK(bank IN ('AWB','BCP')),
+            tx_date TEXT NOT NULL,
+            value_date TEXT NOT NULL,
+            label TEXT NOT NULL,
+            reference TEXT NOT NULL DEFAULT '',
+            amount_mad REAL NOT NULL,
+            direction TEXT NOT NULL CHECK(direction IN ('IN','OUT')),
+            dedup_hash TEXT UNIQUE NOT NULL,
+            status TEXT NOT NULL DEFAULT 'UNMATCHED' CHECK(status IN ('UNMATCHED','MATCHED','IGNORED')),
+            matched_schedule_id INTEGER REFERENCES week_schedule(id) ON DELETE SET NULL,
+            match_score INTEGER NOT NULL DEFAULT 0,
+            matched_by TEXT,
+            matched_at TEXT
         );
         """
     )
@@ -937,6 +1003,8 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         created_by=user["full_name"],
     )
     business_tables = (
+        "bank_transactions",
+        "bank_statements",
         "trial_balance_lines",
         "documents",
         "account_mappings",
