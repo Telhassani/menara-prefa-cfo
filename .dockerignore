@@ -12,6 +12,7 @@ data/*.db-wal
 data/*.db-shm
 data/snapshots/
 data/uploads/_staging/
+data/vault/
 .env
 .venv/
 *.log

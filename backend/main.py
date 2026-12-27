@@ -82,6 +82,15 @@ from backend.exporters import (
 )
 from backend.fixtures import TEST_KIT_SPECS, get_test_kit_file
 from backend.importers import parse_csv_balance, parse_pdf_file, parse_xlsx_file
+from backend.vault import (
+    VAULT_QUOTA_BYTES,
+    VAULT_TEST_KIT_SPECS,
+    compute_vault_quota,
+    export_vault_zip,
+    extract_vault_fields,
+    get_vault_dir,
+    get_vault_test_kit_file,
+)
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 STAGING_DIR = UPLOADS_DIR / "_staging"
@@ -440,6 +449,31 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
     bank_match_suggestions = score_bank_matches(bank_transactions, week_schedule)
     bank_13s_actuals = compute_bank_13s_actuals(bank_statements, bank_transactions, plan13_ref)
 
+    vault_raw = [dict(r) for r in conn.execute("SELECT * FROM vault_documents ORDER BY id DESC").fetchall()]
+    vault_docs = []
+    for vd in vault_raw:
+        try:
+            ext = json.loads(vd.get("extracted_json") or "{}")
+        except json.JSONDecodeError:
+            ext = {}
+        vault_docs.append({
+            "id": vd["id"],
+            "title": vd["title"],
+            "filename": vd["filename"],
+            "mime_type": vd["mime_type"],
+            "size_bytes": vd["size_bytes"],
+            "fiscal_year": vd["fiscal_year"],
+            "period_month": vd["period_month"],
+            "pole": vd["pole"],
+            "extracted": ext,
+            "ai_enriched": bool(vd["ai_enriched"]),
+            "status": vd["status"],
+            "applied_module": vd["applied_module"],
+            "uploaded_by": vd["uploaded_by"],
+            "uploaded_at": vd["uploaded_at"],
+        })
+    vault_quota = compute_vault_quota(vault_raw)
+
     return {
         "entity": {"name": "Menara Préfa Global", "city": "Marrakech", "group": "Menara Holding", "ca_scale": "≈700 MDH"},
         "user": user,
@@ -465,6 +499,9 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "bank_match_suggestions": {str(k): v for k, v in bank_match_suggestions.items()},
         "bank_13s_actuals": bank_13s_actuals,
         "bank_test_kit": BANK_TEST_KIT_SPECS,
+        "vault_documents": vault_docs,
+        "vault_quota": vault_quota,
+        "vault_test_kit": VAULT_TEST_KIT_SPECS,
         "copilot_meta": copilot_meta,
         "model": model,
         "scenario_ratios": scenario_ratios,
@@ -2178,6 +2215,248 @@ def delete_bank_statement_api(
             "BANK_STATEMENT",
             {"statement_id": statement_id, "bank": st["bank"], "filename": st["filename"]},
         )
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+# ---------------------------------------------------------------------------
+# Coffre Documentaire & OCR IA PDF (PR #6 — Quota strict 150 Mo VPS)
+# ---------------------------------------------------------------------------
+@app.get("/api/vault")
+def list_vault_api(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user)
+    return {
+        "documents": ws["vault_documents"],
+        "quota": ws["vault_quota"],
+        "test_kit": ws["vault_test_kit"],
+    }
+
+
+@app.post("/api/vault/upload")
+async def upload_vault_document_api(
+    file: UploadFile | None = File(default=None),
+    test_kit_id: str | None = Form(default=None),
+    pole: str = Form(default="AUTO"),
+    fiscal_year: int | None = Form(default=None),
+    period_month: int | None = Form(default=None),
+    use_ai: bool = Form(default=False),
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    if test_kit_id:
+        try:
+            kit_pole, filename, raw_bytes = get_vault_test_kit_file(test_kit_id.strip())
+            if pole.strip().upper() == "AUTO":
+                pole = kit_pole
+            mime_type = "application/pdf"
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif file is not None:
+        filename = Path(file.filename or "document.pdf").name
+        raw_bytes = await file.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Fichier document vide.")
+        mime_type = file.content_type or ("application/pdf" if filename.lower().endswith(".pdf") else "application/octet-stream")
+    else:
+        raise HTTPException(status_code=400, detail="Veuillez sélectionner un document PDF ou un kit de test.")
+
+    size_bytes = len(raw_bytes)
+    if size_bytes > 25 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Fichier individuel trop volumineux (max 25 Mo).")
+
+    extracted = extract_vault_fields(
+        filename,
+        raw_bytes,
+        explicit_pole=pole if isinstance(pole, str) else "AUTO",
+        explicit_year=fiscal_year if isinstance(fiscal_year, int) else None,
+        explicit_month=period_month if isinstance(period_month, int) else None,
+    )
+    ai_enriched = 0
+    ts = now_iso()
+
+    with get_conn() as conn:
+        used_now = int(conn.execute("SELECT COALESCE(SUM(size_bytes), 0) FROM vault_documents").fetchone()[0])
+        if used_now + size_bytes > VAULT_QUOTA_BYTES:
+            raise HTTPException(
+                status_code=413,
+                detail="Quota du coffre documentaire atteint (150 Mo max sur VPS). Exportez en ZIP ou supprimez d'anciens justificatifs.",
+            )
+
+        vault_dir = get_vault_dir()
+        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)[:90] or "doc.pdf"
+        stored_file = vault_dir / f"{secrets.token_hex(6)}_{safe_name}"
+        stored_file.write_bytes(raw_bytes)
+
+        if use_ai and user.get("role") == "DAF":
+            # Enrichissement IA optionnel (Local Mac prioritaire, sinon Gemini avec ICE masqué)
+            try:
+                cs = get_copilot_settings(conn)
+                excerpt_clean = extracted.get("excerpt", "")
+                if cs["provider"] == "local" and cs["has_local_config"] and cs["local_model"]:
+                    ws_tmp = _build_workspace_payload(conn, user, stress_id=stress_id)
+                    r_ai = run_local_copilot_turn(
+                        base_url=cs["local_base_url"],
+                        model=cs["local_model"],
+                        api_key=resolve_local_api_key(conn),
+                        question=f"Résume en 1 phrase comptable ce justificatif Menara Préfa ({extracted['pole']}) : {excerpt_clean}",
+                        ws=ws_tmp,
+                        history=[],
+                        context_tag="audit",
+                        context_note="OCR Coffre",
+                        private_context=bool(cs["local_private_context"]),
+                    )
+                    if r_ai.get("answer") and r_ai.get("mode") != "offline":
+                        extracted["ai_note"] = r_ai["answer"].strip()[:240]
+                        ai_enriched = 1
+                elif cs["provider"] == "gemini" and cs["has_api_key"]:
+                    redacted = re.sub(r"\b\d{15}\b", "[ICE_MASQUE]", excerpt_clean)
+                    ws_tmp = _build_workspace_payload(conn, user, stress_id=stress_id)
+                    r_ai = run_copilot_turn(
+                        api_key=resolve_gemini_api_key(conn),
+                        model=cs["model"],
+                        question=f"Résume en 1 phrase comptable ce justificatif anonymisé ({extracted['pole']}) : {redacted}",
+                        ws=ws_tmp,
+                        history=[],
+                        context_tag="audit",
+                        context_note="OCR Coffre anonymisé",
+                    )
+                    if r_ai.get("answer") and r_ai.get("mode") != "offline":
+                        extracted["ai_note"] = r_ai["answer"].strip()[:240]
+                        ai_enriched = 1
+            except Exception:
+                pass
+
+        title = Path(filename).stem.replace("_", " ")[:120]
+        cur = conn.execute(
+            """INSERT INTO vault_documents(
+                title, filename, stored_path, mime_type, size_bytes,
+                fiscal_year, period_month, pole, extracted_json,
+                ai_enriched, status, applied_module, uploaded_by, uploaded_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,'INDEXE',NULL,?,?)""",
+            (
+                title,
+                filename,
+                str(stored_file),
+                mime_type,
+                size_bytes,
+                extracted["fiscal_year"],
+                extracted["period_month"],
+                extracted["pole"],
+                json.dumps(extracted, ensure_ascii=False),
+                ai_enriched,
+                user["full_name"],
+                ts,
+            ),
+        )
+        doc_id = cur.lastrowid
+        log_audit(
+            conn,
+            user,
+            "VAULT_UPLOAD",
+            "VAULT",
+            {
+                "doc_id": doc_id,
+                "filename": filename,
+                "pole": extracted["pole"],
+                "amount_mad": extracted["amount_mad"],
+                "size_bytes": size_bytes,
+                "ai_enriched": bool(ai_enriched),
+            },
+        )
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+    return {"doc_id": doc_id, "extracted": extracted, "ai_enriched": bool(ai_enriched), "workspace": ws}
+
+
+@app.post("/api/vault/{doc_id}/apply-recu")
+def apply_vault_to_recu_api(
+    doc_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    ts = now_iso()
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM vault_documents WHERE id = ?", (doc_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document introuvable dans le coffre.")
+        try:
+            ext = json.loads(row["extracted_json"] or "{}")
+        except json.JSONDecodeError:
+            ext = {}
+        mod = ext.get("target_recu_module")
+        amt = ext.get("amount_mad")
+        p_idx = int(ext.get("target_period_index") or 0)
+        yr = int(row["fiscal_year"] or 2026)
+        if mod not in ("tva", "paie", "is"):
+            raise HTTPException(status_code=400, detail="Ce pôle documentaire ne correspond pas à un reçu TVA, CNSS/Paie ou IS.")
+        if amt is None or float(amt) <= 0:
+            raise HTTPException(status_code=400, detail="Aucun montant MAD exploitable détecté sur ce justificatif.")
+        conn.execute(
+            """INSERT INTO recu_entries(module, year, period_index, amount_mad, updated_at, updated_by)
+               VALUES (?,?,?,?,?,?)
+               ON CONFLICT(module, year, period_index) DO UPDATE SET
+                 amount_mad=excluded.amount_mad, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+            (mod, yr, p_idx, float(amt), ts, user["full_name"]),
+        )
+        conn.execute(
+            "UPDATE vault_documents SET status = 'VALIDE', applied_module = ? WHERE id = ?",
+            (mod, doc_id),
+        )
+        log_audit(
+            conn,
+            user,
+            "VAULT_APPLY_RECU",
+            "VAULT",
+            {"doc_id": doc_id, "module": mod, "year": yr, "period_index": p_idx, "amount_mad": float(amt)},
+        )
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.get("/api/vault/export.zip")
+def export_vault_zip_api(user: dict[str, Any] = Depends(get_current_user)) -> Response:
+    with get_conn() as conn:
+        docs = [dict(r) for r in conn.execute("SELECT * FROM vault_documents ORDER BY id DESC").fetchall()]
+        data = export_vault_zip(docs)
+        log_audit(conn, user, "VAULT_EXPORT_ZIP", "VAULT", {"count": len(docs), "bytes": len(data)})
+    return Response(
+        content=data,
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_Coffre_Documentaire.zip"'},
+    )
+
+
+@app.get("/api/vault/{doc_id}/download")
+def download_vault_doc_api(doc_id: int, user: dict[str, Any] = Depends(get_current_user)) -> Response:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM vault_documents WHERE id = ?", (doc_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document introuvable dans le coffre.")
+        p = Path(row["stored_path"])
+        if not p.exists():
+            raise HTTPException(status_code=404, detail="Fichier physique introuvable sur disque.")
+        data = p.read_bytes()
+    return Response(
+        content=data,
+        media_type=row["mime_type"] or "application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{row["filename"]}"'},
+    )
+
+
+@app.delete("/api/vault/{doc_id}")
+def delete_vault_doc_api(
+    doc_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM vault_documents WHERE id = ?", (doc_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Document introuvable dans le coffre.")
+        try:
+            Path(row["stored_path"]).unlink(missing_ok=True)
+        except OSError:
+            pass
+        conn.execute("DELETE FROM vault_documents WHERE id = ?", (doc_id,))
+        log_audit(conn, user, "VAULT_DELETE", "VAULT", {"doc_id": doc_id, "filename": row["filename"]})
         return _build_workspace_payload(conn, user, stress_id=stress_id)
 
 

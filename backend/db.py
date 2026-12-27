@@ -353,6 +353,24 @@ def init_db() -> None:
                 matched_by TEXT,
                 matched_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS vault_documents (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                stored_path TEXT NOT NULL,
+                mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+                size_bytes INTEGER NOT NULL DEFAULT 0,
+                fiscal_year INTEGER NOT NULL DEFAULT 2026,
+                period_month INTEGER NOT NULL DEFAULT 0,
+                pole TEXT NOT NULL CHECK(pole IN ('TVA','CNSS','IS','BANQUE','LIASSE','FACTURE')),
+                extracted_json TEXT NOT NULL DEFAULT '{}',
+                ai_enriched INTEGER NOT NULL DEFAULT 0,
+                status TEXT NOT NULL DEFAULT 'INDEXE' CHECK(status IN ('INDEXE','VALIDE')),
+                applied_module TEXT,
+                uploaded_by TEXT NOT NULL,
+                uploaded_at TEXT NOT NULL
+            );
             """
         )
         _ensure_schema_migrations(conn)
@@ -450,6 +468,24 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             match_score INTEGER NOT NULL DEFAULT 0,
             matched_by TEXT,
             matched_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS vault_documents (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            filename TEXT NOT NULL,
+            stored_path TEXT NOT NULL,
+            mime_type TEXT NOT NULL DEFAULT 'application/pdf',
+            size_bytes INTEGER NOT NULL DEFAULT 0,
+            fiscal_year INTEGER NOT NULL DEFAULT 2026,
+            period_month INTEGER NOT NULL DEFAULT 0,
+            pole TEXT NOT NULL CHECK(pole IN ('TVA','CNSS','IS','BANQUE','LIASSE','FACTURE')),
+            extracted_json TEXT NOT NULL DEFAULT '{}',
+            ai_enriched INTEGER NOT NULL DEFAULT 0,
+            status TEXT NOT NULL DEFAULT 'INDEXE' CHECK(status IN ('INDEXE','VALIDE')),
+            applied_module TEXT,
+            uploaded_by TEXT NOT NULL,
+            uploaded_at TEXT NOT NULL
         );
         """
     )
@@ -1003,6 +1039,7 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         created_by=user["full_name"],
     )
     business_tables = (
+        "vault_documents",
         "bank_transactions",
         "bank_statements",
         "trial_balance_lines",

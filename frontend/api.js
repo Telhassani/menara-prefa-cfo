@@ -230,4 +230,18 @@ export const api = {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   },
+  uploadVaultDoc({ file = null, testKitId = null, pole = 'AUTO', useAi = false, stressId = 'ref' } = {}) {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    if (testKitId) fd.append('test_kit_id', testKitId);
+    fd.append('pole', pole || 'AUTO');
+    fd.append('use_ai', String(Boolean(useAi)));
+    return this.request(`/api/vault/upload?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: fd });
+  },
+  applyVaultToRecu(docId, stressId = 'ref') {
+    return this.request(`/api/vault/${docId}/apply-recu?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST' });
+  },
+  deleteVaultDoc(docId, stressId = 'ref') {
+    return this.request(`/api/vault/${docId}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
 };
