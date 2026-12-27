@@ -2,6 +2,18 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.7.0] — 2026-12-27 (PR #6)
+### Ajouté
+- **Coffre Documentaire & OCR IA PDF (quota strict 150 Mo VPS)** (`backend/vault.py`, `backend/db.py`, `backend/main.py`, `.dockerignore`, `frontend/api.js`, `frontend/app.js`) :
+  - **Table SQLite `vault_documents`** (migration idempotente + nettoyage sur reset démo) et stockage physique isolé dans `data/vault/` (exclu du build Docker).
+  - **Quota strict 150 Mo** (`VAULT_QUOTA_BYTES`) avec jauge visuelle, alerte ambre dès `80 %`, blocage HTTP `413` si dépassé, export global `.zip` structuré (`{exercice}/{pôle}/{fichier}`) et suppression sélective `DAF`.
+  - **Extraction hybride OCR PDF** : parseur déterministe (Montant MAD, ICE 15 chiffres, exercice, mois/trimestre, échéance, pôle `TVA` / `CNSS` / `IS` / `BANQUE` / `LIASSE` / `FACTURE`) + enrichissement IA optionnel (Local Mac prioritaire ou Gemini avec masquage ICE).
+  - **Validation 1-clic vers Reçus** (`POST /api/vault/{id}/apply-recu`) pré-remplissant automatiquement `recu_entries` (TVA, Paie/CNSS, Acomptes IS).
+  - **Kit de test PDF intégré** (`Quittance_SIMPL_TVA_Juin2026.pdf`, `Bordereau_CNSS_Damancom_Juin2026.pdf`, `Acompte_IS_T3_2026.pdf`).
+  - Nouvel onglet **Coffre & OCR PDF** dans **Données & Audit**.
+- **Cache-busting frontend** : passage à `?v=14`.
+- **Tests unitaires** : ajout de `test_document_vault_hybrid_ocr_quota_apply_recu_and_zip` (`21/21`).
+
 ## [2.6.0] — 2026-12-27 (PR #5)
 ### Ajouté
 - **Livrables Exécutifs : Pack Conseil `.pptx` (8 slides) & Classeur CGNC `.xlsx` (7 onglets avec formules)** (`backend/exporters.py`, `backend/main.py`, `requirements.txt`, `frontend/api.js`, `frontend/app.js`, `frontend/index.html`) :

@@ -1132,6 +1132,77 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         )
         self.assertIn("25 MDH d'escompte LCN AWB", slide8_text)
 
+    def test_document_vault_hybrid_ocr_quota_apply_recu_and_zip(self) -> None:
+        """PR #6 : Coffre documentaire, extraction PDF TVA/CNSS/IS, validation 1-clic Reçus, quota 150 Mo et export ZIP."""
+        import asyncio
+        import io
+        import zipfile
+        from unittest.mock import patch
+        from fastapi import HTTPException
+        from backend.main import (
+            apply_vault_to_recu_api,
+            delete_vault_doc_api,
+            download_vault_doc_api,
+            export_vault_zip_api,
+            upload_vault_document_api,
+        )
+
+        # 1) Upload Kit Test Quittance SIMPL-TVA Juin 2026 (index mois 5, 5 420 000 MAD)
+        r_tva = asyncio.run(
+            upload_vault_document_api(file=None, test_kit_id="quittance_tva_jun26", pole="AUTO", use_ai=False, user=self.daf)
+        )
+        self.assertEqual(r_tva["extracted"]["pole"], "TVA")
+        self.assertAlmostEqual(r_tva["extracted"]["amount_mad"], 5420000.0, places=2)
+        self.assertEqual(r_tva["extracted"]["ice"], "001524891000012")
+        self.assertEqual(r_tva["extracted"]["target_recu_module"], "tva")
+        self.assertEqual(r_tva["extracted"]["target_period_index"], 5)
+
+        # 2) Validation 1-clic vers Reçus TVA Juin 2026
+        ws_after_tva = apply_vault_to_recu_api(r_tva["doc_id"], user=self.daf)
+        self.assertAlmostEqual(ws_after_tva["recu"]["tva"][5], 5420000.0, places=2)
+        doc_row = next(d for d in ws_after_tva["vault_documents"] if d["id"] == r_tva["doc_id"])
+        self.assertEqual(doc_row["status"], "VALIDE")
+        self.assertEqual(doc_row["applied_module"], "tva")
+
+        # 3) Upload Kit Test CNSS & IS + validation 1-clic IS T3 (index 2)
+        r_cnss = asyncio.run(
+            upload_vault_document_api(file=None, test_kit_id="bordereau_cnss_jun26", pole="AUTO", use_ai=False, user=self.daf)
+        )
+        self.assertEqual(r_cnss["extracted"]["pole"], "CNSS")
+        self.assertAlmostEqual(r_cnss["extracted"]["amount_mad"], 4360000.0, places=2)
+
+        r_is = asyncio.run(
+            upload_vault_document_api(file=None, test_kit_id="acompte_is_t3_26", pole="AUTO", use_ai=False, user=self.daf)
+        )
+        self.assertEqual(r_is["extracted"]["pole"], "IS")
+        self.assertEqual(r_is["extracted"]["target_period_index"], 2)
+        ws_after_is = apply_vault_to_recu_api(r_is["doc_id"], user=self.daf)
+        self.assertAlmostEqual(ws_after_is["recu"]["is"][2], 7250000.0, places=2)
+
+        # 4) Téléchargement PDF unitaire et export archive ZIP structurée
+        dl = download_vault_doc_api(r_tva["doc_id"], user=self.daf)
+        self.assertEqual(dl.status_code, 200)
+        self.assertTrue(dl.body.startswith(b"%PDF-1.4"))
+
+        zres = export_vault_zip_api(user=self.daf)
+        self.assertEqual(zres.status_code, 200)
+        with zipfile.ZipFile(io.BytesIO(zres.body), "r") as zf:
+            names = zf.namelist()
+            self.assertEqual(len(names), 3)
+            self.assertTrue(any("2026/TVA/Quittance_SIMPL_TVA_Juin2026.pdf" in n for n in names))
+
+        # 5) Quota dépassé -> HTTP 413
+        with patch("backend.main.VAULT_QUOTA_BYTES", 500):
+            with self.assertRaises(HTTPException) as ctx_q:
+                asyncio.run(
+                    upload_vault_document_api(file=None, test_kit_id="quittance_tva_jun26", pole="AUTO", use_ai=False, user=self.daf)
+                )
+            self.assertEqual(ctx_q.exception.status_code, 413)
+
+        # 6) Suppression sélective (DAF) libère le fichier et la ligne SQLite
+        ws_del = delete_vault_doc_api(r_cnss["doc_id"], user=self.daf)
+        self.assertEqual(len(ws_del["vault_documents"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

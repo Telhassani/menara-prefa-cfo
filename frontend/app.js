@@ -1,13 +1,13 @@
-import { api } from './api.js?v=13';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=13';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=13';
+import { api } from './api.js?v=14';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=14';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=14';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=13';
+} from './copilot.js?v=14';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -94,6 +94,10 @@ const ui = {
   stressId: 'ref',
   posteActive: 'tva',
   auditTab: 'import',
+  vaultPoleFilter: 'ALL',
+  vaultYearFilter: 'ALL',
+  vaultUploadPole: 'AUTO',
+  vaultUseAi: false,
   ctrlFilter: 'Tous',
   lastImportReport: null,
   importStep: 1,
@@ -1654,11 +1658,113 @@ function renderBackupsTab() {
     </div>`;
 }
 
+function renderVaultTab() {
+  const docs = ui.ws.vault_documents || [];
+  const quota = ui.ws.vault_quota || { used_mb: 0, quota_mb: 150, percent: 0, warning_80: false };
+  const kit = ui.ws.vault_test_kit || [];
+  const isDaf = ui.ws.user?.role === 'DAF';
+  const ro = isReadOnly();
+  const filtered = docs.filter(d => {
+    if (ui.vaultPoleFilter !== 'ALL' && d.pole !== ui.vaultPoleFilter) return false;
+    if (ui.vaultYearFilter !== 'ALL' && String(d.fiscal_year) !== String(ui.vaultYearFilter)) return false;
+    return true;
+  });
+
+  const barColor = quota.warning_80 ? 'var(--warning)' : 'var(--primary)';
+  return `
+    <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-[15px] font-bold">Coffre Documentaire DAF &amp; Extraction Hybride OCR PDF</h2>
+          <p class="mt-0.5" style="color:var(--muted-foreground);">Stockage VPS plafonné à <strong>${quota.quota_mb} Mo</strong> · Extraction automatique (Montant, ICE, Période) + validation 1-clic vers Reçus TVA / CNSS / IS</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          ${docs.length ? `<button onclick="appActions.exportVaultZip()" class="inline-flex items-center gap-1.5 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">${ICONS.down} Exporter .zip (${docs.length})</button>` : ''}
+        </div>
+      </div>
+
+      <div class="space-y-1.5">
+        <div class="flex justify-between items-center">
+          <span style="color:var(--muted-foreground);">Espace utilisé sur le VPS : <strong class="font-mono" style="color:var(--foreground);">${quota.used_mb} Mo / ${quota.quota_mb} Mo (${quota.percent} %)</strong></span>
+          ${quota.warning_80 ? `<span class="px-2 py-0.5 rounded-full border tint-warning font-semibold">Alerte ≥ 80 % — Exportez ou purgez</span>` : `<span class="px-2 py-0.5 rounded-full border tint-success font-semibold">Quota sain</span>`}
+        </div>
+        <div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden">
+          <div class="h-full rounded-full transition-all" style="width:${Math.min(100, quota.percent)}%;background:${barColor};"></div>
+        </div>
+      </div>
+
+      ${!ro ? `
+      <div class="flex flex-wrap items-center gap-2 pt-1">
+        <select aria-label="Pôle documentaire" onchange="appActions.setVaultUploadOpt('vaultUploadPole',this.value)" class="h-9 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 text-xs font-semibold">
+          <option value="AUTO" ${ui.vaultUploadPole === 'AUTO' ? 'selected' : ''}>Pôle : Auto</option>
+          ${['TVA', 'CNSS', 'IS', 'BANQUE', 'LIASSE', 'FACTURE'].map(p => `<option value="${p}" ${ui.vaultUploadPole === p ? 'selected' : ''}>${p}</option>`).join('')}
+        </select>
+        ${isDaf ? `<label class="inline-flex items-center gap-1.5 px-2.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] cursor-pointer"><input type="checkbox" class="cb-custom" ${ui.vaultUseAi ? 'checked' : ''} onchange="appActions.setVaultUploadOpt('vaultUseAi',this.checked)" /><span>Enrichissement IA</span></label>` : ''}
+        <label class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] cursor-pointer font-semibold">
+          ${ICONS.upload}<span>Déposer un PDF…</span>
+          <input type="file" accept=".pdf,.txt,.csv" class="hidden" onchange="appActions.uploadVaultFile(this)" />
+        </label>
+        <span class="opacity-50">|</span>
+        ${kit.map(k => `<button onclick="appActions.uploadVaultKit('${escAttr(k.id)}')" title="${escAttr(k.description)}" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] font-semibold">Kit ${escHtml(k.pole)}</button>`).join('')}
+      </div>` : `<div class="p-2.5 rounded-xl border tint-neutral">Profil Lecture seule : consultation et téléchargement uniquement.</div>`}
+    </div>
+
+    <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+      <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-1.5">
+          <span class="font-bold text-[14px] mr-2">Justificatifs Archivés (${filtered.length})</span>
+          ${['ALL', 'TVA', 'CNSS', 'IS', 'BANQUE', 'LIASSE', 'FACTURE'].map(p => `<button onclick="appActions.setVaultFilter('vaultPoleFilter','${p}')" class="px-2.5 h-7 rounded-full border font-semibold ${ui.vaultPoleFilter === p ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)]'}">${p === 'ALL' ? 'Tous pôles' : p}</button>`).join('')}
+        </div>
+        <select aria-label="Filtrer par exercice" onchange="appActions.setVaultFilter('vaultYearFilter',this.value)" class="h-7 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 text-xs font-mono">
+          <option value="ALL" ${ui.vaultYearFilter === 'ALL' ? 'selected' : ''}>Tous exercices</option>
+          ${[2024, 2025, 2026, 2027].map(y => `<option value="${y}" ${String(ui.vaultYearFilter) === String(y) ? 'selected' : ''}>${y}</option>`).join('')}
+        </select>
+      </div>
+      ${filtered.length === 0 ? `<div class="p-6 text-center" style="color:var(--muted-foreground);">Aucun justificatif dans le coffre. Cliquez sur <strong>Kit TVA</strong>, <strong>Kit CNSS</strong> ou <strong>Kit IS</strong> ci-dessus pour tester l'extraction PDF et le pré-remplissage des reçus.</div>` : `
+      <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[820px]">
+        <thead><tr class="bg-[var(--card)]">
+          <th class="py-2 px-3 text-left">Document</th>
+          <th class="py-2 px-2 text-center">Pôle</th>
+          <th class="py-2 px-2 text-center">Période</th>
+          <th class="py-2 px-3 text-left">Champs extraits (OCR / PDF)</th>
+          <th class="py-2 px-2 text-center">Statut</th>
+          <th class="py-2 px-3 text-right">Actions</th>
+        </tr></thead>
+        <tbody>
+          ${filtered.map(d => {
+            const ex = d.extracted || {};
+            const canApply = !ro && d.status !== 'VALIDE' && ex.target_recu_module && ex.amount_mad > 0;
+            const periodLbl = d.pole === 'IS' ? `T${(ex.target_period_index ?? 0) + 1} ${d.fiscal_year}` : `${MONTHS_FR[d.period_month] || 'Jan'} ${d.fiscal_year}`;
+            return `<tr>
+              <td class="py-2.5 px-3"><div class="font-semibold">${escHtml(d.filename)}</div><div class="text-[11px] font-mono" style="color:var(--subtle-foreground);">${fmtBytes(d.size_bytes)} · ${escHtml(d.uploaded_by)}</div></td>
+              <td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded-full border tint-primary font-mono font-semibold">${escHtml(d.pole)}</span></td>
+              <td class="py-2.5 px-2 text-center font-mono whitespace-nowrap">${escHtml(periodLbl)}</td>
+              <td class="py-2.5 px-3 space-y-0.5">
+                <div>Montant : <strong class="font-mono">${ex.amount_mad ? fmtMoney(ex.amount_mad, true) : '—'}</strong>${ex.ice ? ` · ICE <span class="font-mono">${escHtml(ex.ice)}</span>` : ''}${ex.due_date ? ` · Éch. ${escHtml(ex.due_date)}` : ''}</div>
+                ${ex.ai_note ? `<div class="text-[11px]" style="color:var(--primary);">✦ ${escHtml(ex.ai_note)}</div>` : ''}
+              </td>
+              <td class="py-2.5 px-2 text-center"><span class="px-2 py-0.5 rounded-full border font-semibold ${d.status === 'VALIDE' ? 'tint-success' : 'tint-warning'}">${d.status === 'VALIDE' ? `Validé (${(d.applied_module || '').toUpperCase()})` : 'Indexé'}</span></td>
+              <td class="py-2.5 px-3 text-right whitespace-nowrap">
+                <div class="inline-flex items-center gap-1.5">
+                  ${canApply ? `<button onclick="appActions.applyVaultRecu(${d.id})" class="px-2.5 h-7 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Valider Reçu</button>` : ''}
+                  <button onclick="appActions.downloadVaultDoc(${d.id},'${escAttr(d.filename)}')" class="px-2 h-7 rounded-lg border border-[var(--card-border)]">PDF</button>
+                  ${isDaf ? `<button onclick="appActions.deleteVaultDoc(${d.id})" class="px-2 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--error)]">Suppr.</button>` : ''}
+                </div>
+              </td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table></div>`}
+    </div>`;
+}
+
 // -------------------- PILIER 5 : DONNÉES, IMPORT GUIDÉ, SAUVEGARDES & AUDIT --------------------
 function renderAudit() {
   const snapsCnt = (ui.ws.snapshots || []).length;
+  const vaultCnt = (ui.ws.vault_documents || []).length;
   const tabs = underlineTabs([
     ['import', 'Import Guidé & Kit Test'],
+    ['vault', `Coffre & OCR PDF${vaultCnt ? ` (${vaultCnt})` : ''}`],
     ['mapping', 'Mapping CGNC'],
     ['controles', `Contrôles (${ui.ws.controls.passed}/${ui.ws.controls.total})`],
     ['backups', `Sauvegardes${snapsCnt ? ` (${snapsCnt})` : ''}`],
@@ -1667,6 +1773,8 @@ function renderAudit() {
   let body = '';
   if (ui.auditTab === 'import') {
     body = renderImportWizard();
+  } else if (ui.auditTab === 'vault') {
+    body = renderVaultTab();
   } else if (ui.auditTab === 'mapping') {
     body = `
       <div class="surface-elevated rounded-2xl overflow-hidden">
@@ -2884,6 +2992,51 @@ window.appActions = {
       });
       showToast('Présentation Conseil 8 slides (.pptx) téléchargée');
     } catch (err) { showToast(err.message, true); }
+  },
+  setVaultFilter(key, val) {
+    ui[key] = val;
+    renderMain();
+  },
+  setVaultUploadOpt(key, val) {
+    ui[key] = val;
+  },
+  async uploadVaultKit(kitId) {
+    try {
+      const res = await api.uploadVaultDoc({ testKitId: kitId, pole: 'AUTO', useAi: ui.vaultUseAi, stressId: ui.stressId });
+      ui.ws = res.workspace;
+      renderAll();
+      const amt = res.extracted?.amount_mad ? ` · ${fmtMoney(res.extracted.amount_mad, true)}` : '';
+      showToast(`Justificatif ${res.extracted?.pole || ''} indexé${amt}`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  async uploadVaultFile(inp) {
+    const file = inp.files && inp.files[0];
+    inp.value = '';
+    if (!file) return;
+    try {
+      const res = await api.uploadVaultDoc({ file, pole: ui.vaultUploadPole || 'AUTO', useAi: ui.vaultUseAi, stressId: ui.stressId });
+      ui.ws = res.workspace;
+      renderAll();
+      const amt = res.extracted?.amount_mad ? ` · ${fmtMoney(res.extracted.amount_mad, true)}` : '';
+      showToast(`Document ${res.extracted?.pole || ''} indexé${amt}`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  applyVaultRecu(docId) {
+    applyWorkspace(api.applyVaultToRecu(docId, ui.stressId), 'Montant validé dans Reçus TVA / CNSS / IS');
+  },
+  async downloadVaultDoc(docId, filename) {
+    try {
+      await api.downloadBlob(`/api/vault/${docId}/download`, filename || 'document.pdf');
+    } catch (err) { showToast(err.message, true); }
+  },
+  async exportVaultZip() {
+    try {
+      await api.downloadBlob('/api/vault/export.zip', 'MenaraPrefa_Coffre_Documentaire.zip');
+      showToast('Archive ZIP du coffre téléchargée');
+    } catch (err) { showToast(err.message, true); }
+  },
+  deleteVaultDoc(docId) {
+    applyWorkspace(api.deleteVaultDoc(docId, ui.stressId), 'Document supprimé du coffre');
   },
 };
 
