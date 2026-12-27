@@ -2,6 +2,20 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.4.0] — 2026-12-27 (PR #2)
+### Ajouté
+- **Support LLM Local sur Mac (Ollama / LM Studio / OpenAI-compatible via Tailscale)** dans le Copilot IA DAF (`backend/db.py`, `backend/copilot.py`, `backend/main.py`, `frontend/api.js`, `frontend/copilot.js`, `frontend/app.js`) :
+  - **Détection universelle automatique** (`POST /api/copilot/local/models`) : Ollama natif (`/api/tags` avec taille en Go) + repli universel OpenAI-compatible (`/v1/models` — LM Studio, MLX-LM, llama.cpp).
+  - **Sécurité anti-SSRF stricte** (`validate_local_base_url`) : autorise uniquement les IP/noms Tailscale (`100.64.0.0/10`, `*.ts.net`), réseaux privés LAN (`10.x`, `172.16–31.x`, `192.168.x`) et `localhost`. Bloque toute adresse publique, `169.254.x.x` et identifiants intégrés.
+  - **Jeton Bearer optionnel chiffré** en SQLite (`v1:`) et préservé lors des restaurations / réinitialisations démo.
+  - **Confidentialité maîtrisée** : contexte anonymisé par défaut + interrupteur opt-in **Mode Privé Local** (tiers Loi 69-21 / flux S1 et soldes par banque AWB/BCP inclus uniquement en local, **jamais** envoyés vers Gemini Cloud).
+  - **Repli strictement hors-ligne** si le Mac est éteint ou hors Tailscale (aucun envoi involontaire vers Gemini Cloud).
+  - **Outils Python CGNC** (`simulate_what_if`, `propose_action`) + suppression automatique des balises `<think>` + repli gracieux automatique sans outils (`· sans outils`) pour les modèles locaux ne supportant pas le tool calling.
+  - **Bascule 1-clic `☁ Gemini` | `💻 Local`** dans l'en-tête Copilot, onglets dédiés dans **⚙ Réglages**, presets Ollama/LM Studio et aide-mémoire Mac 16 Go (`qwen3.5:9b`, `ministral-3:14b`, `gemma4:12b`).
+- **Migration SQLite idempotente** : ajout de 5 colonnes dans `copilot_settings` (`provider`, `local_base_url`, `local_model`, `local_api_key_enc`, `local_private_context`).
+- **Cache-busting frontend** : passage à `?v=10`.
+- **Tests unitaires** : ajout de `test_copilot_local_llm_detection_ssrf_tools_and_privacy` (`17/17`).
+
 ## [2.3.0] — 2026-12-27 (PR #1)
 ### Ajouté
 - **Repli automatique Gemini (`503` / `429`)** dans le Copilot IA DAF :

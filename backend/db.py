@@ -287,6 +287,11 @@ def init_db() -> None:
                 api_key_enc TEXT NOT NULL DEFAULT '',
                 model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
                 daily_limit INTEGER NOT NULL DEFAULT 50,
+                provider TEXT NOT NULL DEFAULT 'gemini',
+                local_base_url TEXT NOT NULL DEFAULT '',
+                local_model TEXT NOT NULL DEFAULT '',
+                local_api_key_enc TEXT NOT NULL DEFAULT '',
+                local_private_context INTEGER NOT NULL DEFAULT 0,
                 updated_at TEXT NOT NULL,
                 updated_by TEXT NOT NULL
             );
@@ -347,6 +352,11 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             api_key_enc TEXT NOT NULL DEFAULT '',
             model TEXT NOT NULL DEFAULT 'gemini-3.8-flash',
             daily_limit INTEGER NOT NULL DEFAULT 50,
+            provider TEXT NOT NULL DEFAULT 'gemini',
+            local_base_url TEXT NOT NULL DEFAULT '',
+            local_model TEXT NOT NULL DEFAULT '',
+            local_api_key_enc TEXT NOT NULL DEFAULT '',
+            local_private_context INTEGER NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL,
             updated_by TEXT NOT NULL
         );
@@ -377,6 +387,17 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
         );
         """
     )
+
+    cs_cols = {r["name"] for r in conn.execute("PRAGMA table_info(copilot_settings)").fetchall()}
+    for col_name, col_def in (
+        ("provider", "TEXT NOT NULL DEFAULT 'gemini'"),
+        ("local_base_url", "TEXT NOT NULL DEFAULT ''"),
+        ("local_model", "TEXT NOT NULL DEFAULT ''"),
+        ("local_api_key_enc", "TEXT NOT NULL DEFAULT ''"),
+        ("local_private_context", "INTEGER NOT NULL DEFAULT 0"),
+    ):
+        if col_name not in cs_cols:
+            conn.execute(f"ALTER TABLE copilot_settings ADD COLUMN {col_name} {col_def}")
 
     # Migration automatique des modèles Gemini 2.0 / 2.5 dépréciés vers Gemini 3.x (clé chiffrée conservée)
     for old_model, new_model in LEGACY_GEMINI_MODEL_MAP.items():
@@ -822,18 +843,33 @@ def restore_db_snapshot(snapshot_id: int, current_token: str | None, user: dict[
         )
         _prune_snapshots(conn)
 
-        # Préserver la configuration chiffrée Gemini Copilot
+        # Préserver la configuration chiffrée Copilot (Gemini + Local)
         if saved_copilot_settings:
             conn.execute(
-                """INSERT INTO copilot_settings(id, api_key_enc, model, daily_limit, updated_at, updated_by)
-                   VALUES (1,?,?,?,?,?)
+                """INSERT INTO copilot_settings(
+                       id, api_key_enc, model, daily_limit,
+                       provider, local_base_url, local_model, local_api_key_enc, local_private_context,
+                       updated_at, updated_by
+                   )
+                   VALUES (1,?,?,?,?,?,?,?,?,?,?)
                    ON CONFLICT(id) DO UPDATE SET
                      api_key_enc=excluded.api_key_enc, model=excluded.model,
-                     daily_limit=excluded.daily_limit, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
+                     daily_limit=excluded.daily_limit,
+                     provider=excluded.provider,
+                     local_base_url=excluded.local_base_url,
+                     local_model=excluded.local_model,
+                     local_api_key_enc=excluded.local_api_key_enc,
+                     local_private_context=excluded.local_private_context,
+                     updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
                 (
-                    saved_copilot_settings["api_key_enc"],
-                    saved_copilot_settings["model"],
-                    saved_copilot_settings["daily_limit"],
+                    saved_copilot_settings.get("api_key_enc", ""),
+                    saved_copilot_settings.get("model", "gemini-3.8-flash"),
+                    saved_copilot_settings.get("daily_limit", 50),
+                    saved_copilot_settings.get("provider", "gemini"),
+                    saved_copilot_settings.get("local_base_url", ""),
+                    saved_copilot_settings.get("local_model", ""),
+                    saved_copilot_settings.get("local_api_key_enc", ""),
+                    int(bool(saved_copilot_settings.get("local_private_context", 0))),
                     saved_copilot_settings["updated_at"],
                     saved_copilot_settings["updated_by"],
                 ),
@@ -932,6 +968,7 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
 # Copilot IA DAF — Chiffrement clé API, Réglages, Usage & Historique borné
 # ---------------------------------------------------------------------------
 DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+ALLOWED_COPILOT_PROVIDERS = ("gemini", "local")
 ALLOWED_GEMINI_MODELS = ("gemini-3.8-flash", "gemini-3.5-flash-lite", "gemini-3.6-flash")
 LEGACY_GEMINI_MODEL_MAP = {
     "gemini-2.0-flash": "gemini-3.8-flash",
@@ -1070,21 +1107,47 @@ def record_copilot_usage(conn: sqlite3.Connection, input_tokens: int = 0, output
     conn.execute("DELETE FROM copilot_usage WHERE usage_date < ?", (cutoff,))
 
 
+def resolve_local_api_key(conn: sqlite3.Connection) -> tuple[str, str]:
+    """Retourne (local_api_key, source) déchiffré depuis copilot_settings."""
+    row = conn.execute("SELECT local_api_key_enc FROM copilot_settings WHERE id = 1").fetchone()
+    if row and row["local_api_key_enc"]:
+        dec = decrypt_secret(row["local_api_key_enc"])
+        if dec:
+            return dec, "ui"
+    return "", "none"
+
+
 def get_copilot_settings(conn: sqlite3.Connection) -> dict[str, Any]:
     row = conn.execute(
-        "SELECT model, daily_limit, updated_at, updated_by FROM copilot_settings WHERE id = 1"
+        """SELECT model, daily_limit, provider, local_base_url, local_model,
+                  local_private_context, updated_at, updated_by
+           FROM copilot_settings WHERE id = 1"""
     ).fetchone()
     raw_model = normalize_gemini_model(row["model"]) if row else DEFAULT_GEMINI_MODEL
     model = raw_model if raw_model in ALLOWED_GEMINI_MODELS else DEFAULT_GEMINI_MODEL
     daily_limit = int(row["daily_limit"]) if row else 50
+    provider = row["provider"] if (row and row["provider"] in ALLOWED_COPILOT_PROVIDERS) else "gemini"
+    local_base_url = (row["local_base_url"] or "").strip() if row else ""
+    local_model = (row["local_model"] or "").strip() if row else ""
+    local_private_context = bool(row["local_private_context"]) if row else False
     key, source = resolve_gemini_api_key(conn)
+    local_key, local_key_src = resolve_local_api_key(conn)
     return {
+        "provider": provider,
+        "allowed_providers": list(ALLOWED_COPILOT_PROVIDERS),
         "model": model,
         "allowed_models": list(ALLOWED_GEMINI_MODELS),
         "daily_limit": daily_limit,
         "has_api_key": bool(key),
         "key_source": source,
         "key_masked": mask_api_key(key),
+        "local_base_url": local_base_url,
+        "local_model": local_model,
+        "has_local_config": bool(local_base_url and local_model),
+        "has_local_api_key": bool(local_key),
+        "local_key_source": local_key_src,
+        "local_key_masked": mask_api_key(local_key),
+        "local_private_context": local_private_context,
         "max_threads": MAX_COPILOT_THREADS,
         "max_messages": MAX_COPILOT_MESSAGES,
         "updated_at": row["updated_at"] if row else None,
@@ -1096,31 +1159,88 @@ def get_copilot_settings(conn: sqlite3.Connection) -> dict[str, Any]:
 def save_copilot_settings(
     conn: sqlite3.Connection,
     *,
-    model: str,
-    daily_limit: int,
     updated_by: str,
+    model: str | None = None,
+    daily_limit: int | None = None,
     api_key: str | None = None,
     clear_key: bool = False,
+    provider: str | None = None,
+    local_base_url: str | None = None,
+    local_model: str | None = None,
+    local_api_key: str | None = None,
+    clear_local_key: bool = False,
+    local_private_context: bool | None = None,
 ) -> dict[str, Any]:
-    model_clean = normalize_gemini_model(model)
+    cur = conn.execute(
+        """SELECT api_key_enc, model, daily_limit, provider, local_base_url,
+                  local_model, local_api_key_enc, local_private_context
+           FROM copilot_settings WHERE id = 1"""
+    ).fetchone()
+
+    cur_model = cur["model"] if cur else DEFAULT_GEMINI_MODEL
+    model_clean = normalize_gemini_model(model if model is not None else cur_model)
     if model_clean not in ALLOWED_GEMINI_MODELS:
         raise ValueError(f"Modèle Gemini non supporté : {model_clean}")
-    limit_clean = max(0, min(5000, int(daily_limit)))
 
-    cur = conn.execute("SELECT api_key_enc FROM copilot_settings WHERE id = 1").fetchone()
+    limit_raw = daily_limit if daily_limit is not None else (int(cur["daily_limit"]) if cur else 50)
+    limit_clean = max(0, min(5000, int(limit_raw)))
+
     api_key_enc = cur["api_key_enc"] if cur else ""
     if clear_key:
         api_key_enc = ""
     elif api_key is not None and api_key.strip():
         api_key_enc = encrypt_secret(api_key.strip())
 
+    cur_provider = cur["provider"] if cur else "gemini"
+    provider_clean = (provider if provider is not None else cur_provider).strip().lower()
+    if provider_clean not in ALLOWED_COPILOT_PROVIDERS:
+        raise ValueError(f"Fournisseur Copilot non supporté : {provider_clean}")
+
+    url_clean = (local_base_url.strip() if local_base_url is not None else (cur["local_base_url"] if cur else "")).rstrip("/")
+    local_model_clean = (local_model.strip()[:160] if local_model is not None else (cur["local_model"] if cur else ""))
+
+    local_api_key_enc = cur["local_api_key_enc"] if cur else ""
+    if clear_local_key:
+        local_api_key_enc = ""
+    elif local_api_key is not None and local_api_key.strip():
+        local_api_key_enc = encrypt_secret(local_api_key.strip())
+
+    priv_clean = (
+        int(bool(local_private_context))
+        if local_private_context is not None
+        else (int(bool(cur["local_private_context"])) if cur else 0)
+    )
+
     conn.execute(
-        """INSERT INTO copilot_settings(id, api_key_enc, model, daily_limit, updated_at, updated_by)
-           VALUES (1,?,?,?,?,?)
+        """INSERT INTO copilot_settings(
+               id, api_key_enc, model, daily_limit,
+               provider, local_base_url, local_model, local_api_key_enc, local_private_context,
+               updated_at, updated_by
+           )
+           VALUES (1,?,?,?,?,?,?,?,?,?,?)
            ON CONFLICT(id) DO UPDATE SET
-             api_key_enc=excluded.api_key_enc, model=excluded.model,
-             daily_limit=excluded.daily_limit, updated_at=excluded.updated_at, updated_by=excluded.updated_by""",
-        (api_key_enc, model_clean, limit_clean, now_iso(), updated_by),
+             api_key_enc=excluded.api_key_enc,
+             model=excluded.model,
+             daily_limit=excluded.daily_limit,
+             provider=excluded.provider,
+             local_base_url=excluded.local_base_url,
+             local_model=excluded.local_model,
+             local_api_key_enc=excluded.local_api_key_enc,
+             local_private_context=excluded.local_private_context,
+             updated_at=excluded.updated_at,
+             updated_by=excluded.updated_by""",
+        (
+            api_key_enc,
+            model_clean,
+            limit_clean,
+            provider_clean,
+            url_clean,
+            local_model_clean,
+            local_api_key_enc,
+            priv_clean,
+            now_iso(),
+            updated_by,
+        ),
     )
     return get_copilot_settings(conn)
 

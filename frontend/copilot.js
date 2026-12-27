@@ -186,18 +186,27 @@ export function getContextualChips(activePillar) {
 
 export function renderCopilotHeader(ui, escHtml, ICONS) {
   const s = ui.copilotSettings || ui.ws?.copilot_meta || {};
-  const isOnline = !!s.has_api_key;
-  const modelLbl = s.model || 'gemini-3.8-flash';
-  const badge = isOnline
-    ? `<span class="px-2 py-0.5 rounded-full border tint-success font-mono text-[10px] font-semibold whitespace-nowrap">● ${escHtml(modelLbl)}</span>`
+  const provider = s.provider === 'local' ? 'local' : 'gemini';
+  const isLocal = provider === 'local';
+  const isReady = isLocal ? !!s.has_local_config : !!s.has_api_key;
+  const activeModelLbl = isLocal
+    ? (s.local_model || 'non configuré')
+    : (s.model || 'gemini-3.8-flash');
+  const badge = isReady
+    ? `<span class="px-2 py-0.5 rounded-full border tint-success font-mono text-[10px] font-semibold whitespace-nowrap">● ${isLocal ? '💻 ' : ''}${escHtml(activeModelLbl)}</span>`
     : `<span class="px-2 py-0.5 rounded-full border tint-warning font-mono text-[10px] font-semibold whitespace-nowrap">● Mode hors-ligne</span>`;
-  const settingsBtnCls = (ui.copilotSettingsOpen || !isOnline)
+  const privacySubtitle = isLocal
+    ? (s.local_private_context
+      ? 'Exclusif DAF · Mode Privé Local (Tailscale — tiers & banques inclus)'
+      : 'Exclusif DAF · Local Tailscale (anonymisé) · Outils Python CGNC')
+    : 'Exclusif DAF · Agrégats anonymisés (zéro fuite) · Outils Python CGNC';
+  const settingsBtnCls = (ui.copilotSettingsOpen || !isReady)
     ? 'tint-primary font-bold'
     : 'border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold';
-  const missingBanner = (!isOnline && !ui.copilotSettingsOpen)
+  const missingBanner = (!isReady && !ui.copilotSettingsOpen)
     ? `<div class="px-3.5 sm:px-4 py-2 border-b border-[var(--card-border)] tint-warning flex items-center justify-between gap-2 text-[11px]">
-         <span class="font-medium leading-snug">Clé API Gemini non configurée (mode hors-ligne actif).</span>
-         <button onclick="appActions.toggleCopilotSettings()" class="px-2.5 h-7 rounded-lg font-bold shrink-0 whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);">Configurer clé →</button>
+         <span class="font-medium leading-snug">${isLocal ? 'Serveur local Mac non configuré (mode hors-ligne actif).' : 'Clé API Gemini non configurée (mode hors-ligne actif).'}</span>
+         <button onclick="appActions.openCopilotSettingsTab('${provider}')" class="px-2.5 h-7 rounded-lg font-bold shrink-0 whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);">Configurer →</button>
        </div>`
     : '';
 
@@ -209,13 +218,19 @@ export function renderCopilotHeader(ui, escHtml, ICONS) {
             <span class="text-xs font-bold uppercase inline-flex items-center gap-1.5" style="color:var(--primary);">${ICONS.sparkle} Copilot IA DAF</span>
             ${badge}
           </div>
-          <div class="text-[11px] mt-1 truncate" style="color:var(--muted-foreground);">Exclusif DAF · Agrégats anonymisés (zéro fuite) · Outils Python CGNC</div>
+          <div class="text-[11px] mt-1 truncate" style="color:var(--muted-foreground);">${privacySubtitle}</div>
         </div>
         <button id="btnCloseCopilot" onclick="appActions.closeCopilot()" class="w-8 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center shrink-0" aria-label="Fermer">${ICONS.close}</button>
       </div>
-      <div class="flex items-center gap-2">
-        <button onclick="appActions.newCopilotThread()" title="Nouveau fil" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-[11px] font-semibold whitespace-nowrap">+ Nouveau fil</button>
-        <button onclick="appActions.toggleCopilotSettings()" title="Réglages Gemini API" class="px-3 h-8 rounded-lg border ${settingsBtnCls} text-[11px] whitespace-nowrap">⚙ Réglages Gemini</button>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="inline-flex rounded-lg border border-[var(--card-border)] bg-[var(--card)] p-0.5 text-[11px] font-semibold">
+          <button onclick="appActions.switchCopilotProvider('gemini')" class="px-2.5 h-7 rounded-md whitespace-nowrap transition-colors ${!isLocal ? 'tint-primary font-bold' : ''}" style="${!isLocal ? '' : 'color:var(--muted-foreground);'}">☁ Gemini</button>
+          <button onclick="appActions.switchCopilotProvider('local')" class="px-2.5 h-7 rounded-md whitespace-nowrap transition-colors ${isLocal ? 'tint-primary font-bold' : ''}" style="${isLocal ? '' : 'color:var(--muted-foreground);'}">💻 Local</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button onclick="appActions.newCopilotThread()" title="Nouveau fil" class="px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-[11px] font-semibold whitespace-nowrap">+ Fil</button>
+          <button onclick="appActions.toggleCopilotSettings()" title="Réglages IA" class="px-2.5 h-8 rounded-lg border ${settingsBtnCls} text-[11px] whitespace-nowrap">⚙ Réglages</button>
+        </div>
       </div>
     </div>${missingBanner}`;
 }
@@ -223,6 +238,7 @@ export function renderCopilotHeader(ui, escHtml, ICONS) {
 export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
   if (!ui.copilotSettingsOpen) return '';
   const s = ui.copilotSettings || {};
+  const tab = ui.copilotSettingsTab || (s.provider === 'local' ? 'local' : 'gemini');
   const usage = s.usage_today || { requests: 0, input_tokens: 0, output_tokens: 0 };
   const limitLbl = s.daily_limit > 0 ? `${usage.requests} / ${s.daily_limit} req` : `${usage.requests} req (illimité)`;
   const tokTotal = (usage.input_tokens || 0) + (usage.output_tokens || 0);
@@ -233,13 +249,28 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
     'gemini-3.6-flash': 'gemini-3.6-flash — Équilibré',
   };
   const srcLbl = s.key_source === 'ui' ? 'clé chiffrée en SQLite' : s.key_source === 'env' ? 'variable GEMINI_API_KEY' : 'aucune clé';
+  const detected = ui.copilotLocalModels || [];
+  const savedLocalModel = s.local_model || '';
+  const localOptionIds = new Set(detected.map(m => m.id));
+  const localOptionsHtml = [
+    ...detected.map(m => {
+      const extra = m.size_gb ? ` (${m.size_gb} Go)` : (m.family ? ` (${m.family})` : '');
+      return `<option value="${escAttr(m.id)}" ${savedLocalModel === m.id ? 'selected' : ''}>${escHtml(m.id + extra)}</option>`;
+    }),
+    ...(savedLocalModel && !localOptionIds.has(savedLocalModel)
+      ? [`<option value="${escAttr(savedLocalModel)}" selected>${escHtml(savedLocalModel)} (enregistré)</option>`]
+      : []),
+  ].join('');
 
-  return `
-    <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] space-y-2.5 text-xs">
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <span class="font-bold">Configuration Gemini API (Google AI Studio)</span>
-        <span class="font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--card)]">${limitLbl} · ${tokTotal.toLocaleString('fr-FR')} tok</span>
-      </div>
+  const tabBar = `
+    <div class="flex items-center gap-1.5 border-b border-[var(--card-border)] pb-2">
+      <button onclick="appActions.setCopilotSettingsTab('gemini')" class="px-2.5 h-7 rounded-md border text-[11px] font-semibold ${tab === 'gemini' ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">☁ Cloud Gemini</button>
+      <button onclick="appActions.setCopilotSettingsTab('local')" class="px-2.5 h-7 rounded-md border text-[11px] font-semibold ${tab === 'local' ? 'tint-primary' : 'border-[var(--card-border)] bg-[var(--card)]'}">💻 Local (Mon Mac)</button>
+      <span class="ml-auto font-mono text-[10px] px-2 py-0.5 rounded-full border border-[var(--card-border)] bg-[var(--card)] whitespace-nowrap">${tab === 'gemini' ? `${limitLbl} · ${tokTotal.toLocaleString('fr-FR')} tok` : 'Tailscale privé'}</span>
+    </div>`;
+
+  const bodyHtml = tab === 'gemini'
+    ? `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label class="block space-y-1">
           <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Modèle Gemini</span>
@@ -264,7 +295,65 @@ export function renderCopilotSettingsPanel(ui, escHtml, escAttr) {
         <button onclick="appActions.saveCopilotSettings()" class="px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer</button>
       </div>
       ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
-      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Zéro fuite : seuls les agrégats financiers et ratios sont envoyés à Gemini (aucun nom de tiers, ICE ou compte bancaire). Clé chiffrée localement en SQLite. Repli auto actif sur 503/429 (3.8 → 3.6 → 3.5-flash-lite).</div>
+      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Zéro fuite : seuls les agrégats financiers et ratios sont envoyés à Gemini (aucun nom de tiers, ICE ou compte bancaire). Clé chiffrée localement en SQLite. Repli auto actif sur 503/429 (3.8 → 3.6 → 3.5-flash-lite).</div>`
+    : `
+      <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+        <span style="color:var(--muted-foreground);">Presets :</span>
+        <button onclick="appActions.applyLocalPreset('ollama')" class="px-2 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Ollama (:11434)</button>
+        <button onclick="appActions.applyLocalPreset('lmstudio')" class="px-2 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">LM Studio (:1234)</button>
+      </div>
+      <div class="space-y-1">
+        <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">URL serveur local Tailscale / LAN</span>
+        <div class="flex items-center gap-1.5">
+          <input id="cpLocalUrlInp" type="url" value="${escAttr(s.local_base_url || '')}" placeholder="http://100.x.y.z:11434" class="flex-1 min-w-0 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
+          <button onclick="appActions.detectLocalModels()" ${ui.copilotLocalDetecting ? 'disabled' : ''} class="px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold whitespace-nowrap shrink-0">${ui.copilotLocalDetecting ? '…' : '↻ Détecter'}</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <label class="block space-y-1">
+          <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Modèle détecté</span>
+          <select id="cpLocalModelSel" onchange="const c=document.getElementById('cpLocalModelCustomInp'); if(c && this.value) c.value='';" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2 text-xs font-mono">
+            <option value="">${detected.length || savedLocalModel ? '— Choisir —' : 'Cliquez sur ↻ Détecter'}</option>
+            ${localOptionsHtml}
+          </select>
+        </label>
+        <label class="block space-y-1">
+          <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Ou saisie libre du modèle</span>
+          <input id="cpLocalModelCustomInp" type="text" placeholder="ex. qwen3.5:9b" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
+        </label>
+      </div>
+      <label class="block space-y-1">
+        <span class="text-[11px] font-semibold" style="color:var(--muted-foreground);">Jeton Bearer optionnel ${s.has_local_api_key ? `(<strong style="color:var(--success);">${escHtml(s.local_key_masked)}</strong> · chiffré)` : '(facultatif)'}</span>
+        <input id="cpLocalKeyInp" type="password" autocomplete="off" placeholder="${s.has_local_api_key ? 'Laisser vide pour conserver le jeton actuel' : 'Optionnel (LM Studio / proxy protégé)'}" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] px-2.5 font-mono text-xs" />
+      </label>
+      <label class="flex items-start gap-2 p-2 rounded-lg border border-[var(--card-border)] bg-[var(--card)] cursor-pointer">
+        <input id="cpLocalPrivChk" type="checkbox" ${s.local_private_context ? 'checked' : ''} class="mt-0.5 accent-[var(--primary)]" />
+        <span class="text-[11px] leading-snug"><strong>Mode Privé Local</strong> : inclure les noms de tiers (Loi 69-21 / S1) et soldes par banque (AWB/BCP). <em>Strictement local, jamais envoyé vers Gemini Cloud.</em></span>
+      </label>
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+        <div class="flex items-center gap-1.5">
+          <button onclick="appActions.testCopilotKey()" class="px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Tester</button>
+          ${s.has_local_api_key ? `<button onclick="appActions.clearLocalApiKey()" class="px-2.5 h-8 rounded-lg border tint-error font-semibold">Supprimer jeton</button>` : ''}
+        </div>
+        <button onclick="appActions.saveCopilotSettings()" class="px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer &amp; Activer</button>
+      </div>
+      ${ui.copilotTestResult ? `<div class="p-2 rounded-lg border text-[11px] ${ui.copilotTestResult.ok ? 'tint-success' : 'tint-error'}">${escHtml(ui.copilotTestResult.message)}</div>` : ''}
+      <details class="rounded-lg border border-[var(--card-border)] bg-[var(--card)] p-2 text-[10px] leading-relaxed">
+        <summary class="font-semibold cursor-pointer" style="color:var(--muted-foreground);">Aide-mémoire Mac 16 Go &amp; Tailscale (Ollama / LM Studio)</summary>
+        <div class="mt-1.5 space-y-1 font-mono" style="color:var(--subtle-foreground);">
+          <div>1) tailscale ip -4  # récupère l'IP 100.x.y.z du Mac</div>
+          <div>2) ollama pull qwen3.5:9b  # #1 recommandé 16 Go (~6,5 Go)</div>
+          <div>   (autres : ministral-3:14b · gemma4:12b · qwen3.5:4b)</div>
+          <div>3) OLLAMA_HOST=0.0.0.0:11434 ollama serve</div>
+          <div>LM Studio : onglet Developer → cocher « Serve on Local Network » (:1234).</div>
+        </div>
+      </details>
+      <div class="text-[10px] leading-snug" style="color:var(--subtle-foreground);">Sécurité : seules les IP/hôtes Tailscale et privés LAN sont autorisés (anti-SSRF). Si le Mac est éteint, bascule hors-ligne locale uniquement (jamais d'envoi cloud).</div>`;
+
+  return `
+    <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--background)] space-y-2.5 text-xs">
+      ${tabBar}
+      ${bodyHtml}
     </div>`;
 }
 
@@ -295,11 +384,16 @@ export function renderCopilotMessagesHTML(ui, escHtml, escAttr, ICONS) {
     const failoverNote = (m.meta?.mode === 'gemini' && m.meta?.failover_used)
       ? `<span class="font-mono text-[10px]" style="color:var(--warning);"> (repli auto · ${escHtml(m.meta.requested_model || '')} saturé)</span>`
       : '';
+    const localBadges = m.meta?.mode === 'local'
+      ? `${m.meta.privacy_mode === 'private_local' ? `<span class="font-mono text-[10px]" style="color:var(--primary);">· privé local</span>` : ''}${m.meta.tools_unsupported ? `<span class="font-mono text-[10px]" style="color:var(--warning);">· sans outils</span>` : ''}`
+      : '';
     const modeTag = m.meta?.mode === 'gemini'
       ? `<span class="font-mono text-[10px]" style="color:var(--success);">${escHtml(m.meta.model || 'gemini')}</span>${failoverNote}`
-      : m.meta?.mode === 'offline'
-        ? `<span class="font-mono text-[10px]" style="color:var(--warning);">hors-ligne</span>`
-        : '';
+      : m.meta?.mode === 'local'
+        ? `<span class="font-mono text-[10px]" style="color:var(--success);">💻 ${escHtml(m.meta.model || 'local')}</span>`
+        : m.meta?.mode === 'offline'
+          ? `<span class="font-mono text-[10px]" style="color:var(--warning);">hors-ligne</span>`
+          : '';
     const toolsUsed = (m.meta?.tools_used || []).length
       ? `<span class="font-mono text-[10px]" style="color:var(--subtle-foreground);">· outils : ${escHtml(m.meta.tools_used.join(', '))}</span>`
       : '';
@@ -310,7 +404,7 @@ export function renderCopilotMessagesHTML(ui, escHtml, escAttr, ICONS) {
           <div class="space-y-1.5">${renderMarkdown(text, escHtml)}</div>
           ${actions.map((act, ai) => renderActionCard(act, idx, ai, escHtml, escAttr, ICONS)).join('')}
           <div class="flex flex-wrap items-center justify-between gap-2 pt-1.5 border-t border-[var(--card-border)]">
-            <div class="flex items-center gap-1.5">${modeTag}${toolsUsed}</div>
+            <div class="flex flex-wrap items-center gap-1.5">${modeTag}${localBadges}${toolsUsed}</div>
             <div class="flex items-center gap-1.5 text-[10px] font-semibold">
               <button onclick="appActions.copyCopilotMsg(${idx})" class="px-2 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">Copier</button>
               <button onclick="appActions.exportCopilotMsg(${idx})" class="px-2 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">Export .md</button>
