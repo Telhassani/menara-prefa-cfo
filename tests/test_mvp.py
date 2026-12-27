@@ -1203,6 +1203,73 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         ws_del = delete_vault_doc_api(r_cnss["doc_id"], user=self.daf)
         self.assertEqual(len(ws_del["vault_documents"]), 2)
 
+    def test_erp_webhook_x_erp_key_aged_dso_dpo_and_precast_analytics(self) -> None:
+        """PR #7 : Connecteur ERP (X-ERP-Key, révocation), webhook /api/erp/ingest, DSO/DPO réels et 4 familles béton."""
+        import asyncio
+        from fastapi import HTTPException
+        from backend.main import (
+            ErpIngestReq,
+            ErpKeyCreateReq,
+            create_erp_key_api,
+            erp_import_file_api,
+            erp_webhook_ingest_api,
+            revoke_erp_key_api,
+        )
+
+        # 1) Webhook sans X-ERP-Key ou clé invalide -> 401
+        for bad_key in (None, "", "mp_erp_invalide"):
+            with self.assertRaises(HTTPException) as ctx:
+                erp_webhook_ingest_api(ErpIngestReq(aged_balances=[]), x_erp_key=bad_key)
+            self.assertEqual(ctx.exception.status_code, 401)
+
+        # 2) Génération d'une clé X-ERP-Key par le DAF
+        created = create_erp_key_api(ErpKeyCreateReq(label="ERP Marrakech Sage"), user=self.daf)
+        raw_key = created["api_key"]
+        self.assertTrue(raw_key.startswith("mp_erp_"))
+        self.assertEqual(len(created["workspace"]["erp_keys"]), 1)
+
+        # 3) Ingestion webhook ERP authentifiée via X-ERP-Key (balance âgée + 4 familles béton)
+        ing = erp_webhook_ingest_api(
+            ErpIngestReq(
+                source="Sage X3 Menara",
+                aged_balances=[
+                    {"side": "AR", "tiers": "SGTM", "ice": "001521004000018", "bucket_0_30": 40000000, "bucket_31_60": 20000000, "bucket_61_90": 10000000, "bucket_90_plus": 5000000},
+                    {"side": "AP", "tiers": "Ciments du Sud", "ice": "001548291000042", "bucket_0_30": 35000000, "bucket_31_60": 15000000, "bucket_61_90": 5000000, "bucket_90_plus": 0},
+                ],
+                analytics_families=[
+                    {"family": "Poutrelles / Hourdis", "ca_budget": 265000000, "ca_reel": 280000000, "cout_budget": 175000000, "cout_reel": 182000000},
+                ],
+            ),
+            x_erp_key=raw_key,
+        )
+        self.assertEqual(ing["status"], "ok")
+        self.assertEqual(ing["ingested"]["aged_balances"], 2)
+        self.assertEqual(ing["ingested"]["analytics_families"], 1)
+
+        # 4) Import CSV Kit Test ERP (balance âgée 8 tiers + analytique 4 familles)
+        r_aged = asyncio.run(erp_import_file_api(file=None, test_kit_id="erp_aged_ar_ap_csv", dataset="aged_balances", user=self.daf))
+        self.assertEqual(r_aged["ingested"]["aged_balances"], 8)
+        aged_sum = r_aged["workspace"]["erp_aged_summary"]
+        self.assertGreater(aged_sum["dso_real"], 20.0)
+        self.assertGreater(aged_sum["dpo_real"], 20.0)
+        self.assertGreater(aged_sum["ar"]["overdue_60_plus"], 0)
+
+        r_fam = asyncio.run(erp_import_file_api(file=None, test_kit_id="erp_families_beton_csv", dataset="analytics_families", user=self.daf))
+        self.assertEqual(r_fam["ingested"]["analytics_families"], 4)
+        fam_an = r_fam["workspace"]["erp_analytics_families"]
+        self.assertEqual(len(fam_an["items"]), 4)
+        self.assertGreater(fam_an["totals"]["ca_reel"], 700_000_000)
+
+        # 5) Révocation de la clé -> webhook immédiatement rejeté en 401
+        ws_rev = revoke_erp_key_api(created["id"], user=self.daf)
+        self.assertIsNotNone(ws_rev["erp_keys"][0]["revoked_at"])
+        with self.assertRaises(HTTPException) as ctx_rev:
+            erp_webhook_ingest_api(
+                ErpIngestReq(aged_balances=[{"side": "AR", "tiers": "Test", "bucket_0_30": 1000}]),
+                x_erp_key=raw_key,
+            )
+        self.assertEqual(ctx_rev.exception.status_code, 401)
+
 
 if __name__ == "__main__":
     unittest.main()

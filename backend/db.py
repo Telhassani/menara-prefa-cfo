@@ -371,6 +371,42 @@ def init_db() -> None:
                 uploaded_by TEXT NOT NULL,
                 uploaded_at TEXT NOT NULL
             );
+
+            CREATE TABLE IF NOT EXISTS erp_api_keys (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                label TEXT NOT NULL,
+                key_hash TEXT UNIQUE NOT NULL,
+                key_prefix TEXT NOT NULL,
+                created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                revoked_at TEXT,
+                last_used_at TEXT
+            );
+
+            CREATE TABLE IF NOT EXISTS aged_balances (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                side TEXT NOT NULL CHECK(side IN ('AR','AP')),
+                tiers TEXT NOT NULL,
+                ice TEXT NOT NULL DEFAULT '—',
+                bucket_0_30 REAL NOT NULL DEFAULT 0,
+                bucket_31_60 REAL NOT NULL DEFAULT 0,
+                bucket_61_90 REAL NOT NULL DEFAULT 0,
+                bucket_90_plus REAL NOT NULL DEFAULT 0,
+                total_mad REAL NOT NULL DEFAULT 0,
+                source TEXT NOT NULL DEFAULT 'Seed',
+                updated_at TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS analytics_families (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                fiscal_year INTEGER NOT NULL DEFAULT 2026,
+                family TEXT UNIQUE NOT NULL,
+                ca_budget REAL NOT NULL DEFAULT 0,
+                ca_reel REAL NOT NULL DEFAULT 0,
+                cout_budget REAL NOT NULL DEFAULT 0,
+                cout_reel REAL NOT NULL DEFAULT 0,
+                updated_at TEXT NOT NULL
+            );
             """
         )
         _ensure_schema_migrations(conn)
@@ -487,8 +523,46 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             uploaded_by TEXT NOT NULL,
             uploaded_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS erp_api_keys (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            label TEXT NOT NULL,
+            key_hash TEXT UNIQUE NOT NULL,
+            key_prefix TEXT NOT NULL,
+            created_by TEXT NOT NULL,
+            created_at TEXT NOT NULL,
+            revoked_at TEXT,
+            last_used_at TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS aged_balances (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            side TEXT NOT NULL CHECK(side IN ('AR','AP')),
+            tiers TEXT NOT NULL,
+            ice TEXT NOT NULL DEFAULT '—',
+            bucket_0_30 REAL NOT NULL DEFAULT 0,
+            bucket_31_60 REAL NOT NULL DEFAULT 0,
+            bucket_61_90 REAL NOT NULL DEFAULT 0,
+            bucket_90_plus REAL NOT NULL DEFAULT 0,
+            total_mad REAL NOT NULL DEFAULT 0,
+            source TEXT NOT NULL DEFAULT 'Seed',
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS analytics_families (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            fiscal_year INTEGER NOT NULL DEFAULT 2026,
+            family TEXT UNIQUE NOT NULL,
+            ca_budget REAL NOT NULL DEFAULT 0,
+            ca_reel REAL NOT NULL DEFAULT 0,
+            cout_budget REAL NOT NULL DEFAULT 0,
+            cout_reel REAL NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
         """
     )
+
+    _seed_erp_if_empty(conn)
 
     cs_cols = {r["name"] for r in conn.execute("PRAGMA table_info(copilot_settings)").fetchall()}
     for col_name, col_def in (
@@ -542,8 +616,43 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
         _cleanup_staging_dir()
 
 
+def _seed_erp_if_empty(conn: sqlite3.Connection) -> None:
+    ts = now_iso()
+    if conn.execute("SELECT COUNT(*) FROM aged_balances").fetchone()[0] == 0:
+        aged_seed = [
+            ("AR", "SGTM — Chantiers Haouz", "001521004000018", 22800000, 10500000, 4200000, 1200000, 38700000, "Référence", ts),
+            ("AR", "TGCC — Marrakech Centre", "001598221000034", 18400000, 8200000, 3100000, 850000, 30550000, "Référence", ts),
+            ("AR", "Jet Contractors", "001644009000022", 13600000, 5800000, 2600000, 1650000, 23650000, "Référence", ts),
+            ("AR", "Retenues Garantie BTP (3427)", "—", 16200000, 3900000, 2100000, 3200000, 25400000, "Référence", ts),
+            ("AP", "Ciments du Sud SA", "001548291000042", 26800000, 8900000, 2450000, 0, 38150000, "Référence", ts),
+            ("AP", "Acier Maghreb Négoce", "002193448000018", 15400000, 6400000, 1820000, 0, 23620000, "Référence", ts),
+            ("AP", "Carrières de l'Atlas", "000984112000095", 8900000, 2800000, 620000, 0, 12320000, "Référence", ts),
+        ]
+        conn.executemany(
+            """INSERT INTO aged_balances(
+                side, tiers, ice, bucket_0_30, bucket_31_60, bucket_61_90, bucket_90_plus, total_mad, source, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)""",
+            aged_seed,
+        )
+
+    if conn.execute("SELECT COUNT(*) FROM analytics_families").fetchone()[0] == 0:
+        fam_seed = [
+            (2026, "Poutrelles / Hourdis", 265000000, 274200000, 174900000, 178500000, ts),
+            (2026, "Bordures / Pavés", 168000000, 163800000, 112560000, 111200000, ts),
+            (2026, "Agglos", 112000000, 116400000, 79520000, 81900000, ts),
+            (2026, "BPE", 155000000, 161500000, 113150000, 116800000, ts),
+        ]
+        conn.executemany(
+            """INSERT INTO analytics_families(
+                fiscal_year, family, ca_budget, ca_reel, cout_budget, cout_reel, updated_at
+            ) VALUES (?,?,?,?,?,?,?)""",
+            fam_seed,
+        )
+
+
 def _seed_if_empty(conn: sqlite3.Connection) -> None:
     ts = now_iso()
+    _seed_erp_if_empty(conn)
     if conn.execute("SELECT COUNT(*) FROM users").fetchone()[0] == 0:
         users = [
             ("elhassani.tariq@gmail.com", "Tariq El Hassani", "DAF", hash_password("Menara2026!"), 1, ts),
@@ -1039,6 +1148,8 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         created_by=user["full_name"],
     )
     business_tables = (
+        "aged_balances",
+        "analytics_families",
         "vault_documents",
         "bank_transactions",
         "bank_statements",

@@ -244,4 +244,17 @@ export const api = {
   deleteVaultDoc(docId, stressId = 'ref') {
     return this.request(`/api/vault/${docId}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
   },
+  createErpKey(label, stressId = 'ref') {
+    return this.request(`/api/erp/keys?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: { label } });
+  },
+  revokeErpKey(keyId, stressId = 'ref') {
+    return this.request(`/api/erp/keys/${keyId}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
+  importErpFile({ file = null, testKitId = null, dataset = 'aged_balances', stressId = 'ref' } = {}) {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    if (testKitId) fd.append('test_kit_id', testKitId);
+    fd.append('dataset', dataset || 'aged_balances');
+    return this.request(`/api/erp/import-file?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: fd });
+  },
 };
