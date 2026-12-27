@@ -2,6 +2,16 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.6.0] — 2026-12-27 (PR #5)
+### Ajouté
+- **Livrables Exécutifs : Pack Conseil `.pptx` (8 slides) & Classeur CGNC `.xlsx` (7 onglets avec formules)** (`backend/exporters.py`, `backend/main.py`, `requirements.txt`, `frontend/api.js`, `frontend/app.js`, `frontend/index.html`) :
+  - **Excel CGNC `.xlsx` (`GET /api/export/cgnc.xlsx`)** : 7 onglets mis en forme (`Synthèse`, `CPC`, `Bilan`, `ESG & TFR`, `Trésorerie 13S`, `Ratios`, `Postes à Suivre`) avec formules Excel dynamiques (`=SUM`, marges, VA/EBE/RN, FR/BFG/TN, CCC, écarts TVA).
+  - **PowerPoint Conseil `.pptx` (`GET` & `POST /api/export/conseil.pptx`)** : 8 slides exécutives 16:9 aux couleurs Menara Holding (Couverture, KPIs 2026P, CPC 2024–2028, Bilan/BFR/Ratios, Trésorerie 13S & Stress Tests, Conformité Fiscale Maroc, Plan d'Actions & Gouvernance, Synthèse & Recommandations DAF).
+  - **Synthèse IA éditable (Slide 8)** (`POST /api/export/conseil/draft-summary`, exclusif `DAF`) : génère une synthèse exécutive via le fournisseur IA actif (Local Mac ou Gemini) avec repli déterministe chiffré hors-ligne.
+  - **Studio Livrables Exécutifs** accessible depuis le bouton **Pack Conseil** de la barre supérieure.
+- **Cache-busting frontend** : passage à `?v=13`.
+- **Tests unitaires** : ajout de `test_executive_exports_xlsx_formulas_and_pptx_8_slides` (`20/20`).
+
 ## [2.5.0] — 2026-12-27 (PR #4)
 ### Ajouté
 - **Banques AWB / BCP & Rapprochement Quotidien** (`backend/banks.py`, `backend/db.py`, `backend/main.py`, `frontend/api.js`, `frontend/app.js`) :

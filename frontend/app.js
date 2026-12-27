@@ -1,13 +1,13 @@
-import { api } from './api.js?v=12';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=12';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=12';
+import { api } from './api.js?v=13';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=13';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=13';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=12';
+} from './copilot.js?v=13';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -277,7 +277,7 @@ function renderNav() {
 
 function updateControlsUI() {
   const packLink = document.getElementById('topPackLink');
-  if (packLink) packLink.href = getPackHref();
+  if (packLink && packLink.tagName === 'A') packLink.href = getPackHref();
 
   const scList = ui.ws.scenarios || [];
   const activeSlug = ui.ws.active_scenario.slug;
@@ -2813,6 +2813,77 @@ window.appActions = {
   },
   deleteBankStatement(statementId) {
     applyWorkspace(api.deleteBankStatement(statementId, ui.stressId), 'Relevé bancaire supprimé');
+  },
+  openExportStudio() {
+    const isDaf = ui.ws?.user?.role === 'DAF';
+    const scName = ui.ws?.active_scenario?.name || 'Central';
+    const htmlHref = getPackHref();
+    this.openModal('Studio Livrables Exécutifs — Conseil & CGNC', `
+      <div class="space-y-3.5 text-xs">
+        <p style="color:var(--muted-foreground);">Générez vos livrables Menara Préfa Global pour le scénario actif <strong>${escHtml(scName)}</strong>.</p>
+        <div class="grid grid-cols-1 gap-2">
+          <button onclick="appActions.downloadConseilPptx()" class="w-full p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-left flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-[13px]">Présentation Conseil (.pptx — 8 slides 16:9)</div>
+              <div style="color:var(--muted-foreground);">Couverture, KPIs 2026P, CPC 5 ans, Bilan/BFR, 13S, Fiscal Maroc, Gouvernance &amp; Synthèse DAF</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg font-semibold shrink-0" style="background:var(--primary);color:var(--primary-foreground);">Télécharger</span>
+          </button>
+          <button onclick="appActions.downloadCgncXlsx()" class="w-full p-3 rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-left flex items-center justify-between gap-2">
+            <div>
+              <div class="font-bold text-[13px]">Classeur Excel CGNC (.xlsx — 7 onglets avec formules)</div>
+              <div style="color:var(--muted-foreground);">Synthèse, CPC, Bilan, ESG &amp; TFR, Trésorerie 13S, Ratios &amp; Postes à Suivre (=SUM, marges dynamiques)</div>
+            </div>
+            <span class="px-2.5 py-1 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold shrink-0">Télécharger</span>
+          </button>
+          <div class="flex flex-wrap gap-2 pt-1">
+            <a href="${escAttr(htmlHref)}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Note Imprimable / PDF</a>
+            <a href="/api/export/cgnc.csv" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">CSV CGNC</a>
+            <a href="/api/export/simpl-tva.csv" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">CSV SIMPL-TVA</a>
+            <a href="/api/export/loi6921.csv" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">CSV Loi 69-21</a>
+          </div>
+        </div>
+        <div class="pt-2 border-t border-[var(--card-border)] space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <label for="conseilSummaryTxt" class="font-bold">Synthèse Exécutive personnalisée (Slide 8 du .pptx)</label>
+            ${isDaf ? `<button id="btnDraftAiSummary" onclick="appActions.draftConseilSummary()" class="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border tint-primary font-semibold">${ICONS.sparkle}<span>Générer synthèse IA</span></button>` : ''}
+          </div>
+          <textarea id="conseilSummaryTxt" rows="5" placeholder="Laissez vide pour utiliser la synthèse DAF chiffrée automatique, ou saisissez / générez vos 4 puces clés pour le Conseil…" class="w-full rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-2.5 text-xs leading-relaxed">${escHtml(ui.conseilSummaryDraft || '')}</textarea>
+        </div>
+      </div>`);
+  },
+  async draftConseilSummary() {
+    const btn = document.getElementById('btnDraftAiSummary');
+    const txt = document.getElementById('conseilSummaryTxt');
+    if (btn) btn.disabled = true;
+    try {
+      const res = await api.draftConseilSummary(ui.stressId);
+      ui.conseilSummaryDraft = res.summary || '';
+      if (txt) txt.value = ui.conseilSummaryDraft;
+      showToast(`Synthèse Slide 8 prête (source : ${res.source})`);
+    } catch (err) {
+      showToast(err.message, true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  },
+  async downloadCgncXlsx() {
+    try {
+      await api.downloadBlob(`/api/export/cgnc.xlsx?stress_id=${encodeURIComponent(ui.stressId)}`, 'MenaraPrefa_CGNC_2024_2028.xlsx');
+      showToast('Classeur Excel CGNC (.xlsx) téléchargé');
+    } catch (err) { showToast(err.message, true); }
+  },
+  async downloadConseilPptx() {
+    const txt = document.getElementById('conseilSummaryTxt');
+    const summary = txt ? txt.value.trim() : (ui.conseilSummaryDraft || '');
+    ui.conseilSummaryDraft = summary;
+    try {
+      await api.downloadBlob('/api/export/conseil.pptx', 'MenaraPrefa_Pack_Conseil_2026.pptx', {
+        method: 'POST',
+        body: { executive_summary: summary, stress_id: ui.stressId },
+      });
+      showToast('Présentation Conseil 8 slides (.pptx) téléchargée');
+    } catch (err) { showToast(err.message, true); }
   },
 };
 
