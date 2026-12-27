@@ -12,6 +12,13 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
+from backend.banks import (
+    BANK_TEST_KIT_SPECS,
+    compute_bank_13s_actuals,
+    get_bank_test_kit_file,
+    parse_bank_statement,
+    score_bank_matches,
+)
 from backend.copilot import (
     _sanitize_pilot_overrides,
     answer_copilot,
@@ -132,6 +139,12 @@ def require_write(user: dict[str, Any] = Depends(get_current_user)) -> dict[str,
 def require_daf(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
     if user["role"] != "DAF":
         raise HTTPException(status_code=403, detail="Action réservée au profil DAF.")
+    return user
+
+
+def require_treasury_write(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
+    if user["role"] not in ("DAF", "TRESORIER"):
+        raise HTTPException(status_code=403, detail="Action réservée aux profils DAF ou Trésorier.")
     return user
 
 
@@ -282,6 +295,16 @@ class CloseLockReq(BaseModel):
     comment: str = ""
 
 
+class BankReconcileReq(BaseModel):
+    transaction_id: int
+    schedule_id: int | None = None
+    action: str = "match"  # match | ignore | unmatch
+
+
+class BankBulkReconcileReq(BaseModel):
+    min_score: int = 90
+
+
 # ---------------------------------------------------------------------------
 # Internal Helpers
 # ---------------------------------------------------------------------------
@@ -404,6 +427,11 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "requests_today": cs_meta["usage_today"]["requests"] if cs_meta else 0,
     }
 
+    bank_statements = [dict(r) for r in conn.execute("SELECT * FROM bank_statements ORDER BY id DESC").fetchall()]
+    bank_transactions = [dict(r) for r in conn.execute("SELECT * FROM bank_transactions ORDER BY tx_date DESC, id DESC LIMIT 250").fetchall()]
+    bank_match_suggestions = score_bank_matches(bank_transactions, week_schedule)
+    bank_13s_actuals = compute_bank_13s_actuals(bank_statements, bank_transactions, plan13_ref)
+
     return {
         "entity": {"name": "Menara Préfa Global", "city": "Marrakech", "group": "Menara Holding", "ca_scale": "≈700 MDH"},
         "user": user,
@@ -424,6 +452,11 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "snapshots": snapshots,
         "max_snapshots": get_max_snapshots(),
         "test_kit": TEST_KIT_SPECS,
+        "bank_statements": bank_statements,
+        "bank_transactions": bank_transactions,
+        "bank_match_suggestions": {str(k): v for k, v in bank_match_suggestions.items()},
+        "bank_13s_actuals": bank_13s_actuals,
+        "bank_test_kit": BANK_TEST_KIT_SPECS,
         "copilot_meta": copilot_meta,
         "model": model,
         "scenario_ratios": scenario_ratios,
@@ -1757,6 +1790,284 @@ def download_pack_conseil(
             selected_year=year,
         )
         return HTMLResponse(html)
+
+
+# ---------------------------------------------------------------------------
+# Banques AWB / BCP & Rapprochement Quotidien (PR #4)
+# ---------------------------------------------------------------------------
+@app.post("/api/banks/import")
+async def import_bank_statement_api(
+    file: UploadFile | None = File(default=None),
+    test_kit_id: str | None = Form(default=None),
+    bank: str = Form(default="AUTO"),
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    if test_kit_id:
+        try:
+            kit_bank, filename, raw_bytes = get_bank_test_kit_file(test_kit_id.strip())
+            if bank.strip().upper() == "AUTO":
+                bank = kit_bank
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif file is not None:
+        filename = (file.filename or "releve.csv").strip()
+        raw_bytes = await file.read()
+        if not raw_bytes:
+            raise HTTPException(status_code=400, detail="Fichier relevé vide.")
+        if len(raw_bytes) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=413, detail="Relevé bancaire trop volumineux (max 10 Mo).")
+    else:
+        raise HTTPException(status_code=400, detail="Veuillez fournir un relevé bancaire ou choisir un kit de test.")
+
+    try:
+        parsed = parse_bank_statement(filename, raw_bytes, explicit_bank=bank)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    ts = now_iso()
+    imported_cnt = 0
+    dup_cnt = 0
+    with get_conn() as conn:
+        cur = conn.execute(
+            """INSERT INTO bank_statements(
+                bank, filename, fmt, period_start, period_end,
+                opening_balance, closing_balance, tx_count, dup_count, imported_by, imported_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                parsed["bank"],
+                filename,
+                parsed["format"],
+                parsed["period_start"],
+                parsed["period_end"],
+                parsed["opening_balance"],
+                parsed["closing_balance"],
+                0,
+                0,
+                user["full_name"],
+                ts,
+            ),
+        )
+        st_id = cur.lastrowid
+        for tx in parsed["transactions"]:
+            exists = conn.execute(
+                "SELECT id FROM bank_transactions WHERE dedup_hash = ?",
+                (tx["dedup_hash"],),
+            ).fetchone()
+            if exists:
+                dup_cnt += 1
+                continue
+            conn.execute(
+                """INSERT INTO bank_transactions(
+                    statement_id, bank, tx_date, value_date, label, reference,
+                    amount_mad, direction, dedup_hash, status
+                ) VALUES (?,?,?,?,?,?,?,?,?,'UNMATCHED')""",
+                (
+                    st_id,
+                    tx["bank"],
+                    tx["tx_date"],
+                    tx["value_date"],
+                    tx["label"],
+                    tx["reference"],
+                    tx["amount_mad"],
+                    tx["direction"],
+                    tx["dedup_hash"],
+                ),
+            )
+            imported_cnt += 1
+        conn.execute(
+            "UPDATE bank_statements SET tx_count = ?, dup_count = ? WHERE id = ?",
+            (imported_cnt, dup_cnt, st_id),
+        )
+        log_audit(
+            conn,
+            user,
+            "BANK_IMPORT",
+            "BANK_STATEMENT",
+            {
+                "statement_id": st_id,
+                "bank": parsed["bank"],
+                "filename": filename,
+                "format": parsed["format"],
+                "imported": imported_cnt,
+                "duplicates_skipped": dup_cnt,
+                "closing_balance": parsed["closing_balance"],
+            },
+        )
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+    return {
+        "statement_id": st_id,
+        "bank": parsed["bank"],
+        "format": parsed["format"],
+        "imported_count": imported_cnt,
+        "duplicate_count": dup_cnt,
+        "closing_balance": parsed["closing_balance"],
+        "workspace": ws,
+    }
+
+
+@app.post("/api/banks/reconcile")
+def reconcile_bank_tx_api(
+    req: BankReconcileReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    action = (req.action or "match").strip().lower()
+    if action not in ("match", "ignore", "unmatch"):
+        raise HTTPException(status_code=400, detail="Action de rapprochement invalide.")
+    ts = now_iso()
+    with get_conn() as conn:
+        tx = conn.execute("SELECT * FROM bank_transactions WHERE id = ?", (req.transaction_id,)).fetchone()
+        if not tx:
+            raise HTTPException(status_code=404, detail="Mouvement bancaire introuvable.")
+        if action == "ignore":
+            conn.execute(
+                """UPDATE bank_transactions
+                   SET status = 'IGNORED', matched_schedule_id = NULL, match_score = 0, matched_by = ?, matched_at = ?
+                   WHERE id = ?""",
+                (user["full_name"], ts, req.transaction_id),
+            )
+            log_audit(conn, user, "BANK_TX_IGNORE", "BANK_TX", {"transaction_id": req.transaction_id})
+        elif action == "unmatch":
+            prev_sched = tx["matched_schedule_id"]
+            conn.execute(
+                """UPDATE bank_transactions
+                   SET status = 'UNMATCHED', matched_schedule_id = NULL, match_score = 0, matched_by = NULL, matched_at = NULL
+                   WHERE id = ?""",
+                (req.transaction_id,),
+            )
+            if prev_sched:
+                conn.execute(
+                    "UPDATE week_schedule SET is_paid = 0, paid_at = NULL, paid_by = NULL WHERE id = ?",
+                    (prev_sched,),
+                )
+            log_audit(conn, user, "BANK_TX_UNMATCH", "BANK_TX", {"transaction_id": req.transaction_id, "schedule_id": prev_sched})
+        else:
+            if not req.schedule_id:
+                raise HTTPException(status_code=400, detail="Veuillez indiquer l'échéance S1 à rapprocher.")
+            sched = conn.execute("SELECT * FROM week_schedule WHERE id = ?", (req.schedule_id,)).fetchone()
+            if not sched:
+                raise HTTPException(status_code=404, detail="Ligne d'échéancier S1 introuvable.")
+            sugg = score_bank_matches([dict(tx)], [dict(sched)]).get(int(tx["id"]))
+            score_val = int(sugg["score"]) if sugg else 100
+            conn.execute(
+                """UPDATE bank_transactions
+                   SET status = 'MATCHED', matched_schedule_id = ?, match_score = ?, matched_by = ?, matched_at = ?
+                   WHERE id = ?""",
+                (req.schedule_id, score_val, user["full_name"], ts, req.transaction_id),
+            )
+            conn.execute(
+                "UPDATE week_schedule SET is_paid = 1, paid_at = ?, paid_by = ? WHERE id = ?",
+                (ts, user["full_name"], req.schedule_id),
+            )
+            log_audit(
+                conn,
+                user,
+                "BANK_RECONCILE",
+                "BANK_TX",
+                {
+                    "transaction_id": req.transaction_id,
+                    "schedule_id": req.schedule_id,
+                    "tiers": sched["tiers"],
+                    "is_loi69": bool(sched["is_loi69"]),
+                    "score": score_val,
+                },
+            )
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/banks/reconcile/bulk")
+def reconcile_bank_bulk_api(
+    req: BankBulkReconcileReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    threshold = max(55, min(100, int(req.min_score)))
+    ts = now_iso()
+    matched_count = 0
+    with get_conn() as conn:
+        txs = [dict(r) for r in conn.execute("SELECT * FROM bank_transactions WHERE status = 'UNMATCHED' ORDER BY id ASC").fetchall()]
+        scheds = [dict(r) for r in conn.execute("SELECT * FROM week_schedule WHERE is_paid = 0 ORDER BY id ASC").fetchall()]
+        suggestions = score_bank_matches(txs, scheds)
+        used_schedules: set[int] = set()
+        # Sort highest score first so strongest matches claim schedule items first
+        ordered = sorted(suggestions.items(), key=lambda kv: kv[1]["score"], reverse=True)
+        for tx_id, cand in ordered:
+            if cand["score"] < threshold:
+                continue
+            sid = int(cand["schedule_id"])
+            if sid in used_schedules:
+                continue
+            used_schedules.add(sid)
+            conn.execute(
+                """UPDATE bank_transactions
+                   SET status = 'MATCHED', matched_schedule_id = ?, match_score = ?, matched_by = ?, matched_at = ?
+                   WHERE id = ?""",
+                (sid, cand["score"], user["full_name"], ts, tx_id),
+            )
+            conn.execute(
+                "UPDATE week_schedule SET is_paid = 1, paid_at = ?, paid_by = ? WHERE id = ?",
+                (ts, user["full_name"], sid),
+            )
+            matched_count += 1
+        if matched_count:
+            log_audit(
+                conn,
+                user,
+                "BANK_RECONCILE_BULK",
+                "BANK_TX",
+                {"matched_count": matched_count, "min_score": threshold},
+            )
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+    return {"matched_count": matched_count, "workspace": ws}
+
+
+@app.post("/api/banks/apply-morning-position")
+def apply_bank_morning_position_api(
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    ts = now_iso()
+    updated: dict[str, float] = {}
+    with get_conn() as conn:
+        for bank_code, col in (("AWB", "awb_matin"), ("BCP", "bcp_matin")):
+            row = conn.execute(
+                "SELECT closing_balance FROM bank_statements WHERE bank = ? AND closing_balance IS NOT NULL ORDER BY id DESC LIMIT 1",
+                (bank_code,),
+            ).fetchone()
+            if row and row["closing_balance"] is not None:
+                val = float(row["closing_balance"])
+                conn.execute(
+                    f"UPDATE daily_cash SET {col} = ?, updated_at = ?, updated_by = ? WHERE id = 1",
+                    (val, ts, user["full_name"]),
+                )
+                updated[bank_code] = val
+        if not updated:
+            raise HTTPException(status_code=400, detail="Aucun solde de clôture AWB ou BCP disponible dans les relevés importés.")
+        log_audit(conn, user, "BANK_APPLY_POSITION", "DAILY_CASH", updated)
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+    return {"updated": updated, "workspace": ws}
+
+
+@app.delete("/api/banks/statements/{statement_id}")
+def delete_bank_statement_api(
+    statement_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        st = conn.execute("SELECT * FROM bank_statements WHERE id = ?", (statement_id,)).fetchone()
+        if not st:
+            raise HTTPException(status_code=404, detail="Relevé bancaire introuvable.")
+        conn.execute("DELETE FROM bank_statements WHERE id = ?", (statement_id,))
+        log_audit(
+            conn,
+            user,
+            "BANK_DELETE_STATEMENT",
+            "BANK_STATEMENT",
+            {"statement_id": statement_id, "bank": st["bank"], "filename": st["filename"]},
+        )
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
 
 
 # Monter le Frontend SPA sur /

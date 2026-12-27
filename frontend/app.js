@@ -1,13 +1,13 @@
-import { api } from './api.js?v=11';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=11';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=11';
+import { api } from './api.js?v=12';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=12';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=12';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=11';
+} from './copilot.js?v=12';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -88,6 +88,9 @@ const ui = {
   eticCode: 'B9',
   expanded: { ventes: true, achats: true, externes: false, personnel: false },
   tresoTab: 'plan13s',
+  bankStatusFilter: 'all',
+  bankCodeFilter: 'ALL',
+  bankUploadCode: 'AUTO',
   stressId: 'ref',
   posteActive: 'tva',
   auditTab: 'import',
@@ -553,6 +556,7 @@ function renderJour() {
       <div class="flex flex-wrap gap-2">
         ${aiBtn('Brief matinal IA', 'Fais un brief matinal exécutif de ma trésorerie, des risques Loi 69-21 et des 2 priorités du jour.', 'jour', 'Vue Jour')}
         <button onclick="appActions.openAddFlowModal()" class="px-3.5 h-9 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">+ Ajouter un flux</button>
+        <button onclick="appActions.openBanksTab()" class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs font-semibold">Banques AWB / BCP</button>
         <button onclick="appActions.navigate('treso')" class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] text-xs font-semibold">Plan 13S ${ICONS.arrowRight}</button>
       </div>
     </div>
@@ -1034,11 +1038,153 @@ function renderTreso() {
         </table></div>
       </div>`;
   } else if (ui.tresoTab === 'banques') {
+    const canBankWrite = ui.ws.user && (ui.ws.user.role === 'DAF' || ui.ws.user.role === 'TRESORIER');
+    const stmts = ui.ws.bank_statements || [];
+    const txs = ui.ws.bank_transactions || [];
+    const suggs = ui.ws.bank_match_suggestions || {};
+    const act = ui.ws.bank_13s_actuals || { latest_closing: {}, realized_in: 0, realized_out: 0, realized_net: 0, forecast_s1_in: 0, forecast_s1_out: 0, forecast_s1_net: 0, matched_count: 0, unmatched_count: 0, ignored_count: 0, total_count: 0, reconcil_rate: 0 };
+    const kitList = ui.ws.bank_test_kit || [];
+    const unpaidSched = (ui.ws.week_schedule || []).filter(w => !w.is_paid);
+    const schedById = Object.fromEntries((ui.ws.week_schedule || []).map(w => [w.id, w]));
+    const autoReadyCount = txs.filter(t => t.status === 'UNMATCHED' && suggs[String(t.id)] && suggs[String(t.id)].score >= 90).length;
+    const hasClosing = act.latest_closing && (act.latest_closing.AWB !== null || act.latest_closing.BCP !== null);
+
     const banks = [
-      { nom: 'Attijariwafa Bank (AWB)', code: '514110', solde: d.awb_matin, facUsed: 12e6, facCap: 25e6, lcnUsed: 8.4e6, lcnCap: 18e6, caut: 14.2e6, taux: '5,6 %' },
-      { nom: 'Banque Populaire (BCP)', code: '514120', solde: d.bcp_matin, facUsed: 6.5e6, facCap: 20e6, lcnUsed: 5.1e6, lcnCap: 14e6, caut: 9.8e6, taux: '5,8 %' },
+      { code: 'AWB', nom: 'Attijariwafa Bank (AWB)', cgnc: '514110', solde: d.awb_matin, closing: act.latest_closing?.AWB ?? null, facUsed: 12e6, facCap: 25e6, lcnUsed: 8.4e6, lcnCap: 18e6, caut: 14.2e6, taux: '5,6 %' },
+      { code: 'BCP', nom: 'Banque Populaire (BCP)', cgnc: '514120', solde: d.bcp_matin, closing: act.latest_closing?.BCP ?? null, facUsed: 6.5e6, facCap: 20e6, lcnUsed: 5.1e6, lcnCap: 14e6, caut: 9.8e6, taux: '5,8 %' },
     ];
-    content = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${banks.map(b => `<div class="surface-elevated rounded-2xl p-5 space-y-4 text-xs"><div class="flex items-start justify-between gap-2"><div><div class="font-mono" style="color:var(--subtle-foreground);">${b.code}</div><h2 class="text-base font-bold">${b.nom}</h2></div><div class="text-right"><div style="color:var(--muted-foreground);">Solde courant</div><div class="text-xl font-mono font-bold tabular" style="color:var(--primary);">${fmtMoney(b.solde, true)}</div></div></div>${[['Facilité de caisse', b.facUsed, b.facCap, 'var(--chart-1)'], ['Plafond Escompte LCN', b.lcnUsed, b.lcnCap, 'var(--chart-2)']].map(([l, u, cap, c]) => `<div class="space-y-1"><div class="flex justify-between"><span>${l}</span><span class="font-mono">${fmtMoney(u)} / ${fmtMoney(cap, true)} (${Math.round(u / cap * 100)} %)</span></div><div class="h-2.5 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${(u / cap) * 100}%;background:${c};"></div></div></div>`).join('')}<div class="pt-3 border-t border-[var(--card-border)] flex justify-between"><span>Cautions BTP (ETIC B9) : <strong class="font-mono">${fmtMoney(b.caut, true)}</strong></span><span>Taux : <strong class="font-mono">${b.taux}</strong></span></div></div>`).join('')}</div>`;
+
+    const filteredTxs = txs.filter(t => {
+      if (ui.bankCodeFilter !== 'ALL' && t.bank !== ui.bankCodeFilter) return false;
+      if (ui.bankStatusFilter === 'unmatched') return t.status === 'UNMATCHED';
+      if (ui.bankStatusFilter === 'matched') return t.status === 'MATCHED';
+      return true;
+    });
+
+    const bankCards = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${banks.map(b => `
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <div class="font-mono" style="color:var(--subtle-foreground);">${b.cgnc} · ${b.code}</div>
+            <h2 class="text-base font-bold">${b.nom}</h2>
+          </div>
+          <div class="text-right">
+            <div style="color:var(--muted-foreground);">Position matinale</div>
+            <div class="text-xl font-mono font-bold tabular" style="color:var(--primary);">${fmtMoney(b.solde, true)}</div>
+            ${b.closing !== null ? `<div class="text-[11px] font-mono mt-0.5" style="color:var(--success);">Dernier relevé : ${fmtMoney(b.closing, true)}</div>` : ''}
+          </div>
+        </div>
+        ${[['Facilité de caisse', b.facUsed, b.facCap, 'var(--chart-1)'], ['Plafond Escompte LCN', b.lcnUsed, b.lcnCap, 'var(--chart-2)']].map(([l, u, cap, c]) => `<div class="space-y-1"><div class="flex justify-between"><span>${l}</span><span class="font-mono">${fmtMoney(u)} / ${fmtMoney(cap, true)} (${Math.round(u / cap * 100)} %)</span></div><div class="h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${(u / cap) * 100}%;background:${c};"></div></div></div>`).join('')}
+        <div class="pt-2.5 border-t border-[var(--card-border)] flex justify-between"><span>Cautions BTP (ETIC B9) : <strong class="font-mono">${fmtMoney(b.caut, true)}</strong></span><span>Taux : <strong class="font-mono">${b.taux}</strong></span></div>
+      </div>`).join('')}</div>`;
+
+    const importBar = `
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[15px] font-bold">Import Relevés Bancaires &amp; Rapprochement Quotidien</h2>
+            <p class="mt-0.5" style="color:var(--muted-foreground);">Formats supportés : CSV AWB/BCP, SWIFT MT940 (.sta/.mt940), OFX et PDF · Déduplication automatique par empreinte SHA-256</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${canBankWrite && hasClosing ? `<button onclick="appActions.applyBankPosition()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Synchro position matinale</button>` : ''}
+            ${canBankWrite && autoReadyCount > 0 ? `<button onclick="appActions.reconcileBankBulk(90)" class="px-3 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Tout valider ≥ 90 % (${autoReadyCount})</button>` : ''}
+          </div>
+        </div>
+        ${canBankWrite ? `
+          <div class="flex flex-wrap items-center gap-2 pt-1">
+            <select aria-label="Banque du relevé" onchange="appActions.setBankUploadCode(this.value)" class="h-9 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2.5 text-xs font-semibold">
+              <option value="AUTO" ${ui.bankUploadCode === 'AUTO' ? 'selected' : ''}>Banque : Auto</option>
+              <option value="AWB" ${ui.bankUploadCode === 'AWB' ? 'selected' : ''}>AWB (Attijariwafa)</option>
+              <option value="BCP" ${ui.bankUploadCode === 'BCP' ? 'selected' : ''}>BCP (Banque Populaire)</option>
+            </select>
+            <label class="inline-flex items-center gap-1.5 px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] cursor-pointer font-semibold">
+              ${ICONS.upload}<span>Importer un relevé…</span>
+              <input type="file" accept=".csv,.sta,.mt940,.mt9,.ofx,.qfx,.pdf,.txt" class="hidden" onchange="appActions.uploadBankFile(this)" />
+            </label>
+            <span class="opacity-50">|</span>
+            ${kitList.map(k => `<button onclick="appActions.importBankKit('${escAttr(k.id)}')" title="${escAttr(k.description)}" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] font-semibold">Kit Test ${escHtml(k.bank)} (${escHtml(k.format)})</button>`).join('')}
+          </div>` : `<div class="p-2.5 rounded-xl border tint-neutral">Profil <strong>${escHtml(ui.ws.user?.role || '')}</strong> : consultation seule du rapprochement bancaire (écriture réservée DAF / Trésorier).</div>`}
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 pt-1">
+          ${[
+            ['Encaissements réalisés', fmtMoney(act.realized_in, true), `Prévu S1 : ${fmtMoney(act.forecast_s1_in, true)}`, 'tint-success'],
+            ['Décaissements réalisés', fmtMoney(act.realized_out, true), `Prévu S1 : ${fmtMoney(act.forecast_s1_out, true)}`, 'tint-warning'],
+            ['Taux de rapprochement', `${act.reconcil_rate} %`, `${act.matched_count} rapprochés · ${act.unmatched_count} à traiter`, act.unmatched_count === 0 && act.total_count > 0 ? 'tint-success' : 'tint-primary'],
+            ['Flux net réalisé vs S1', `${act.realized_net >= 0 ? '+' : ''}${fmtMoney(act.realized_net, true)}`, `Prévu S1 : ${act.forecast_s1_net >= 0 ? '+' : ''}${fmtMoney(act.forecast_s1_net, true)}`, 'tint-neutral'],
+          ].map(([l, v, s, cls]) => `<div class="rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] p-3"><div style="color:var(--muted-foreground);">${l}</div><div class="text-base font-mono font-bold tabular mt-0.5">${v}</div><div class="inline-flex mt-1.5 px-2 py-0.5 rounded-full border text-[11px] font-semibold ${cls}">${s}</div></div>`).join('')}
+        </div>
+      </div>`;
+
+    const txTable = `
+      <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center gap-1.5">
+            <span class="font-bold text-[14px] mr-2">Écritures Bancaires (${filteredTxs.length})</span>
+            ${[['all', 'Tous'], ['unmatched', `À rapprocher (${act.unmatched_count})`], ['matched', `Rapprochés (${act.matched_count})`]].map(([k, l]) => `<button onclick="appActions.setBankFilter('bankStatusFilter','${k}')" class="px-2.5 h-7 rounded-full border font-semibold ${ui.bankStatusFilter === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)]'}">${l}</button>`).join('')}
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${['ALL', 'AWB', 'BCP'].map(b => `<button onclick="appActions.setBankFilter('bankCodeFilter','${b}')" class="px-2.5 h-7 rounded-full border font-semibold ${ui.bankCodeFilter === b ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)]'}">${b === 'ALL' ? 'AWB + BCP' : b}</button>`).join('')}
+          </div>
+        </div>
+        ${filteredTxs.length === 0 ? `<div class="p-6 text-center" style="color:var(--muted-foreground);">Aucune écriture bancaire importée. Cliquez sur <strong>Kit Test AWB (CSV)</strong> ou <strong>Kit Test BCP (MT940)</strong> ci-dessus pour tester immédiatement le rapprochement assisté.</div>` : `
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[820px]">
+          <thead><tr class="bg-[var(--card)]">
+            <th class="py-2 px-3 text-left">Date</th>
+            <th class="py-2 px-2 text-left">Banque</th>
+            <th class="py-2 px-3 text-left">Libellé bancaire</th>
+            <th class="py-2 px-3 text-right">Montant</th>
+            <th class="py-2 px-3 text-left">Rapprochement S1 / Loi 69-21</th>
+            <th class="py-2 px-3 text-right">Action</th>
+          </tr></thead>
+          <tbody>
+            ${filteredTxs.map(t => {
+              const s = suggs[String(t.id)];
+              const linked = t.matched_schedule_id ? schedById[t.matched_schedule_id] : null;
+              let matchCell = '';
+              let actCell = '';
+              if (t.status === 'MATCHED') {
+                matchCell = `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border tint-success font-semibold">Rapproché ${t.match_score ? `(${t.match_score} %)` : ''}</span> ${linked ? `<span class="ml-1 font-medium">${escHtml(linked.tiers)}</span>${linked.is_loi69 ? ' <span class="px-1.5 py-0.5 rounded border tint-success text-[10px] font-semibold">Loi 69-21 soldée</span>' : ''}` : ''}`;
+                actCell = canBankWrite ? `<button onclick="appActions.reconcileBankTx(${t.id},null,'unmatch')" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--error)]">Délier</button>` : '—';
+              } else if (t.status === 'IGNORED') {
+                matchCell = `<span class="px-2 py-0.5 rounded-full border tint-neutral font-semibold">Ignoré (frais / hors S1)</span>`;
+                actCell = canBankWrite ? `<button onclick="appActions.reconcileBankTx(${t.id},null,'unmatch')" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)]">Réactiver</button>` : '—';
+              } else if (s) {
+                const badgeCls = s.score >= 90 ? 'tint-success' : 'tint-warning';
+                matchCell = `<div class="flex flex-wrap items-center gap-1.5"><span class="px-2 py-0.5 rounded-full border font-mono font-bold ${badgeCls}">${s.score} %</span><span class="font-semibold">${escHtml(s.tiers)}</span>${s.is_loi69 ? '<span class="px-1.5 py-0.5 rounded border tint-error text-[10px] font-semibold">Loi 69-21</span>' : ''}<span style="color:var(--muted-foreground);">(${escHtml(s.reason)})</span></div>`;
+                actCell = canBankWrite ? `<div class="inline-flex items-center gap-1.5"><button onclick="appActions.reconcileBankTx(${t.id},${s.schedule_id},'match')" class="px-2.5 h-7 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Valider</button><button onclick="appActions.reconcileBankTx(${t.id},null,'ignore')" class="px-2 h-7 rounded-lg border border-[var(--card-border)]">Ignorer</button></div>` : '—';
+              } else {
+                const opts = unpaidSched.filter(w => Boolean(w.is_in) === (t.direction === 'IN'));
+                matchCell = opts.length && canBankWrite
+                  ? `<select id="bMatchSel_${t.id}" class="h-7 rounded-lg border border-[var(--card-border)] bg-[var(--background)] px-2 text-xs max-w-[240px]"><option value="">Associer à une échéance…</option>${opts.map(w => `<option value="${w.id}">${escHtml(w.tiers)} (${fmtMoney(w.montant, true)})</option>`).join('')}</select>`
+                  : `<span style="color:var(--muted-foreground);">Aucune correspondance S1 (frais / hors échéancier)</span>`;
+                actCell = canBankWrite
+                  ? `<div class="inline-flex items-center gap-1.5">${opts.length ? `<button onclick="appActions.reconcileBankManual(${t.id})" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--primary)] font-semibold">Lier</button>` : ''}<button onclick="appActions.reconcileBankTx(${t.id},null,'ignore')" class="px-2 h-7 rounded-lg border border-[var(--card-border)]">Ignorer</button></div>`
+                  : '—';
+              }
+              return `<tr>
+                <td class="py-2 px-3 font-mono whitespace-nowrap">${escHtml(t.tx_date)}</td>
+                <td class="py-2 px-2"><span class="px-2 py-0.5 rounded-full border tint-primary font-mono font-semibold">${escHtml(t.bank)}</span></td>
+                <td class="py-2 px-3"><div class="font-semibold">${escHtml(t.label)}</div>${t.reference ? `<div class="text-[11px] font-mono" style="color:var(--subtle-foreground);">${escHtml(t.reference)}</div>` : ''}</td>
+                <td class="py-2 px-3 text-right font-mono tabular font-bold whitespace-nowrap" style="color:${t.direction === 'IN' ? 'var(--success)' : 'var(--error)'};">${t.direction === 'IN' ? '+' : MINUS}${fmtMoney(t.amount_mad)}</td>
+                <td class="py-2 px-3">${matchCell}</td>
+                <td class="py-2 px-3 text-right whitespace-nowrap">${actCell}</td>
+              </tr>`;
+            }).join('')}
+          </tbody>
+        </table></div>`}
+      </div>`;
+
+    const stmtsBox = stmts.length ? `
+      <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--card-subtle)] font-bold">Historique des Relevés Importés (${stmts.length})</div>
+        <div class="divide-y divide-[var(--card-border)]">
+          ${stmts.map(st => `<div class="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div><span class="px-2 py-0.5 rounded border tint-primary font-mono font-semibold mr-2">${escHtml(st.bank)} · ${escHtml(st.fmt)}</span><strong>${escHtml(st.filename)}</strong> <span style="color:var(--muted-foreground);">· ${escHtml(st.period_start)} → ${escHtml(st.period_end)} · ${st.tx_count} écritures${st.dup_count ? ` (${st.dup_count} doublon${st.dup_count > 1 ? 's' : ''} ignoré${st.dup_count > 1 ? 's' : ''})` : ''}${st.closing_balance !== null ? ` · Solde clôture : ${fmtMoney(st.closing_balance, true)}` : ''}</span></div>
+            ${canBankWrite ? `<button onclick="appActions.deleteBankStatement(${st.id})" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--error)]">Supprimer</button>` : ''}
+          </div>`).join('')}
+        </div>
+      </div>` : '';
+
+    content = `${bankCards}${importBar}${txTable}${stmtsBox}`;
   } else {
     const ar = ui.ws.active_scenario.ar_profile, ap = ui.ws.active_scenario.ap_profile;
     const arSum = ar.m0 + ar.m1 + ar.m2 + ar.m3 + ar.loss, apSum = ap.m0 + ap.m1 + ap.m2 + ap.m3 + ap.loss;
@@ -2603,6 +2749,70 @@ window.appActions = {
     const payload = { internal_code: document.getElementById('mpInt').value, official_cgnc: document.getElementById('mpOff').value, label: document.getElementById('mpLbl').value, audit_note: document.getElementById('mpNote').value };
     this.closeModal();
     applyWorkspace(api.addMapping(payload), 'Règle de mapping enregistrée');
+  },
+  openBanksTab() {
+    ui.activePillar = 'treso';
+    ui.tresoTab = 'banques';
+    ui.fullPilotes = false;
+    renderAll();
+  },
+  setBankFilter(key, val) {
+    ui[key] = val;
+    renderMain();
+  },
+  setBankUploadCode(val) {
+    ui.bankUploadCode = val || 'AUTO';
+  },
+  async importBankKit(kitId) {
+    try {
+      const res = await api.importBankStatement({ testKitId: kitId, bank: 'AUTO', stressId: ui.stressId });
+      ui.ws = res.workspace;
+      renderAll();
+      const dupMsg = res.duplicate_count ? ` (${res.duplicate_count} doublon${res.duplicate_count > 1 ? 's' : ''} ignoré${res.duplicate_count > 1 ? 's' : ''})` : '';
+      showToast(`Relevé ${res.bank} (${res.format}) importé : ${res.imported_count} écriture${res.imported_count > 1 ? 's' : ''}${dupMsg}`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  async uploadBankFile(inp) {
+    const file = inp.files && inp.files[0];
+    inp.value = '';
+    if (!file) return;
+    try {
+      const res = await api.importBankStatement({ file, bank: ui.bankUploadCode || 'AUTO', stressId: ui.stressId });
+      ui.ws = res.workspace;
+      renderAll();
+      const dupMsg = res.duplicate_count ? ` (${res.duplicate_count} doublon${res.duplicate_count > 1 ? 's' : ''} ignoré${res.duplicate_count > 1 ? 's' : ''})` : '';
+      showToast(`Relevé ${res.bank} (${res.format}) importé : ${res.imported_count} écriture${res.imported_count > 1 ? 's' : ''}${dupMsg}`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  reconcileBankTx(txId, scheduleId, action = 'match') {
+    const msg = action === 'match' ? 'Mouvement rapproché et échéance S1 soldée' : action === 'ignore' ? 'Mouvement ignoré (hors S1)' : 'Rapprochement annulé';
+    applyWorkspace(api.reconcileBankTx({ transaction_id: txId, schedule_id: scheduleId, action }, ui.stressId), msg);
+  },
+  reconcileBankManual(txId) {
+    const sel = document.getElementById(`bMatchSel_${txId}`);
+    const sid = sel ? Number(sel.value) : 0;
+    if (!sid) { showToast('Sélectionnez une échéance S1 à lier.', true); return; }
+    this.reconcileBankTx(txId, sid, 'match');
+  },
+  async reconcileBankBulk(minScore = 90) {
+    try {
+      const res = await api.reconcileBankBulk(minScore, ui.stressId);
+      ui.ws = res.workspace;
+      renderAll();
+      showToast(`${res.matched_count} mouvement${res.matched_count > 1 ? 's' : ''} rapproché${res.matched_count > 1 ? 's' : ''} automatiquement (≥ ${minScore} %)`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  async applyBankPosition() {
+    try {
+      const res = await api.applyBankMorningPosition(ui.stressId);
+      ui.ws = res.workspace;
+      renderAll();
+      const banks = Object.keys(res.updated || {}).join(' & ');
+      showToast(`Position matinale synchronisée depuis les relevés (${banks})`);
+    } catch (err) { showToast(err.message, true); }
+  },
+  deleteBankStatement(statementId) {
+    applyWorkspace(api.deleteBankStatement(statementId, ui.stressId), 'Relevé bancaire supprimé');
   },
 };
 

@@ -995,6 +995,88 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         self.assertEqual(st["percent"], 100)
         self.assertEqual(st["model"], "qwen3.5:9b")
 
+    def test_banks_import_dedup_assisted_reconciliation_and_rbac(self) -> None:
+        """PR #4 : Import relevés AWB (CSV) & BCP (MT940 + OFX), dédup, rapprochement S1/Loi 69-21, position matinale & RBAC."""
+        import asyncio
+        from fastapi import HTTPException
+        from backend.banks import parse_bank_statement
+        from backend.main import (
+            BankBulkReconcileReq,
+            BankReconcileReq,
+            apply_bank_morning_position_api,
+            delete_bank_statement_api,
+            import_bank_statement_api,
+            reconcile_bank_bulk_api,
+            reconcile_bank_tx_api,
+            require_treasury_write,
+        )
+
+        # 1) RBAC : COMPTABLE et LECTURE bloqués en écriture bancaire (403) ; DAF et TRESORIER autorisés
+        for role_u in ({"role": "COMPTABLE", "full_name": "H. Berrada"}, {"role": "LECTURE", "full_name": "Cabinet CAC"}):
+            with self.assertRaises(HTTPException) as ctx:
+                require_treasury_write(role_u)
+            self.assertEqual(ctx.exception.status_code, 403)
+        tres = {"id": 2, "email": "tresorerie@menaraprefa.ma", "full_name": "S. Benali", "role": "TRESORIER"}
+        self.assertEqual(require_treasury_write(tres)["role"], "TRESORIER")
+
+        # 2) Import Kit Test AWB (CSV : 5 lignes dont 1 doublon interne -> 4 importées, 1 doublon)
+        r_awb = asyncio.run(import_bank_statement_api(file=None, test_kit_id="awb_s1_csv", bank="AUTO", user=tres))
+        self.assertEqual(r_awb["bank"], "AWB")
+        self.assertEqual(r_awb["format"], "CSV")
+        self.assertEqual(r_awb["imported_count"], 4)
+        self.assertEqual(r_awb["duplicate_count"], 1)
+        self.assertAlmostEqual(r_awb["closing_balance"], 29505150.0, places=2)
+
+        # Re-import identique -> 0 nouvelles écritures, 5 doublons ignorés
+        r_awb_dup = asyncio.run(import_bank_statement_api(file=None, test_kit_id="awb_s1_csv", bank="AUTO", user=tres))
+        self.assertEqual(r_awb_dup["imported_count"], 0)
+        self.assertEqual(r_awb_dup["duplicate_count"], 5)
+
+        # 3) Import Kit Test BCP (SWIFT MT940 -> 3 écritures, solde 20 066 800 DH)
+        r_bcp = asyncio.run(import_bank_statement_api(file=None, test_kit_id="bcp_s1_mt940", bank="AUTO", user=self.daf))
+        self.assertEqual(r_bcp["bank"], "BCP")
+        self.assertEqual(r_bcp["format"], "MT940")
+        self.assertEqual(r_bcp["imported_count"], 3)
+        self.assertAlmostEqual(r_bcp["closing_balance"], 20066800.0, places=2)
+
+        # 4) Parser OFX unitaire
+        ofx_sample = b"<OFX><STMTTRN><DTPOSTED>20261224<TRNAMT>-12500.50<FITID>OFX-1<NAME>FRAIS BCP</STMTTRN><LEDGERBAL><BALAMT>20054299.50</LEDGERBAL></OFX>"
+        parsed_ofx = parse_bank_statement("releve_bcp.ofx", ofx_sample)
+        self.assertEqual(parsed_ofx["format"], "OFX")
+        self.assertEqual(parsed_ofx["bank"], "BCP")
+        self.assertEqual(len(parsed_ofx["transactions"]), 1)
+        self.assertEqual(parsed_ofx["transactions"][0]["direction"], "OUT")
+
+        # 5) Suggestions assistées >= 90 % : 5 écritures (Ciments, DGI TVA, SGTM, Acier Maghreb, TransHaouz)
+        ws = r_bcp["workspace"]
+        suggs = ws["bank_match_suggestions"]
+        high_conf = [v for v in suggs.values() if v["score"] >= 90]
+        self.assertGreaterEqual(len(high_conf), 5)
+
+        # 6) Validation en masse >= 90 % -> solde les factures Loi 69-21 dans week_schedule
+        bulk_res = reconcile_bank_bulk_api(BankBulkReconcileReq(min_score=90), user=self.daf)
+        self.assertGreaterEqual(bulk_res["matched_count"], 5)
+        ws2 = bulk_res["workspace"]
+        unpaid_loi69 = [w for w in ws2["week_schedule"] if w["is_loi69"] and not w["is_paid"]]
+        # Seul Carrières de l'Atlas reste non payé sur les 4 initiales
+        self.assertEqual(len(unpaid_loi69), 1)
+        self.assertIn("Carrières", unpaid_loi69[0]["tiers"])
+
+        # 7) Ignorer les frais bancaires non rapprochés puis vérifier délier
+        unmatched = [t for t in ws2["bank_transactions"] if t["status"] == "UNMATCHED"]
+        self.assertGreaterEqual(len(unmatched), 2)
+        ws3 = reconcile_bank_tx_api(BankReconcileReq(transaction_id=unmatched[0]["id"], action="ignore"), user=self.daf)
+        self.assertEqual(ws3["bank_13s_actuals"]["ignored_count"], 1)
+
+        # 8) Synchronisation position matinale AWB & BCP depuis les derniers relevés
+        pos_res = apply_bank_morning_position_api(user=tres)
+        self.assertAlmostEqual(pos_res["workspace"]["daily"]["awb_matin"], 29505150.0, places=2)
+        self.assertAlmostEqual(pos_res["workspace"]["daily"]["bcp_matin"], 20066800.0, places=2)
+
+        # 9) Suppression d'un relevé dupliqué vide
+        ws4 = delete_bank_statement_api(r_awb_dup["statement_id"], user=self.daf)
+        self.assertEqual(len(ws4["bank_statements"]), 2)
+
 
 if __name__ == "__main__":
     unittest.main()

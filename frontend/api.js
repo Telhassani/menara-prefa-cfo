@@ -182,4 +182,23 @@ export const api = {
       },
     });
   },
+  importBankStatement({ file = null, testKitId = null, bank = 'AUTO', stressId = 'ref' } = {}) {
+    const fd = new FormData();
+    if (file) fd.append('file', file);
+    if (testKitId) fd.append('test_kit_id', testKitId);
+    fd.append('bank', bank || 'AUTO');
+    return this.request(`/api/banks/import?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: fd });
+  },
+  reconcileBankTx(payload, stressId = 'ref') {
+    return this.request(`/api/banks/reconcile?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
+  reconcileBankBulk(minScore = 90, stressId = 'ref') {
+    return this.request(`/api/banks/reconcile/bulk?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: { min_score: minScore } });
+  },
+  applyBankMorningPosition(stressId = 'ref') {
+    return this.request(`/api/banks/apply-morning-position?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST' });
+  },
+  deleteBankStatement(statementId, stressId = 'ref') {
+    return this.request(`/api/banks/statements/${statementId}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
 };
