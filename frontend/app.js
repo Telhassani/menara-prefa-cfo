@@ -1,13 +1,13 @@
-import { api } from './api.js?v=9';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=9';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=9';
+import { api } from './api.js?v=10';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=10';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=10';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=9';
+} from './copilot.js?v=10';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -103,13 +103,16 @@ const ui = {
   loginPwVisible: false,
   copilotSettings: null,
   copilotSettingsOpen: false,
+  copilotSettingsTab: null,
+  copilotLocalModels: [],
+  copilotLocalDetecting: false,
   copilotTestResult: null,
   copilotThreads: [],
   copilotThreadId: null,
   copilotBusy: false,
   copilotContextTag: 'general',
   copilotContextNote: '',
-  copilotMsgs: [{ role: 'assistant', content: 'Copilot IA DAF **Menara Préfa Global** prêt. Posez vos questions, demandez une simulation **What-if** exacte, rédigez une **note Conseil Menara Holding** ou demandez une **action confirmable**.\n\n> Cliquez sur **⚙ Réglages Gemini** pour connecter votre clé Google AI Studio (**Gemini 3.8 Flash / 3.5 Flash-Lite**).' }],
+  copilotMsgs: [{ role: 'assistant', content: 'Copilot IA DAF **Menara Préfa Global** prêt. Posez vos questions, demandez une simulation **What-if** exacte, rédigez une **note Conseil Menara Holding** ou demandez une **action confirmable**.\n\n> Cliquez sur **⚙ Réglages** pour utiliser **Gemini 3.8 Flash / 3.5 Flash-Lite** ou votre **modèle local Mac via Tailscale** (`Ollama` / `LM Studio`).' }],
 };
 
 // -------------------- FORMATAGE & HELPERS --------------------
@@ -2011,28 +2014,118 @@ window.appActions = {
   closeCopilot() { document.getElementById('copilotBackdrop').classList.add('hidden'); },
   toggleCopilotSettings() {
     ui.copilotSettingsOpen = !ui.copilotSettingsOpen;
+    if (ui.copilotSettingsOpen && !ui.copilotSettingsTab) {
+      ui.copilotSettingsTab = ui.copilotSettings?.provider === 'local' ? 'local' : 'gemini';
+    }
     ui.copilotTestResult = null;
     renderCop();
   },
-  async saveCopilotSettings() {
-    const model = document.getElementById('cpModelSel')?.value || 'gemini-3.8-flash';
-    const dailyLimit = Number(document.getElementById('cpLimitInp')?.value ?? 50);
-    const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
+  openCopilotSettingsTab(tab) {
+    ui.copilotSettingsTab = tab === 'local' ? 'local' : 'gemini';
+    ui.copilotSettingsOpen = true;
+    ui.copilotTestResult = null;
+    renderCop();
+  },
+  setCopilotSettingsTab(tab) {
+    ui.copilotSettingsTab = tab === 'local' ? 'local' : 'gemini';
+    ui.copilotTestResult = null;
+    renderCop();
+  },
+  async switchCopilotProvider(provider) {
+    const next = provider === 'local' ? 'local' : 'gemini';
     try {
-      const res = await api.saveCopilotSettings({
+      const res = await api.saveCopilotSettings({ provider: next });
+      ui.copilotSettings = res.settings;
+      ui.copilotSettingsTab = next;
+      ui.copilotTestResult = null;
+      if (ui.ws?.copilot_meta) {
+        ui.ws.copilot_meta.provider = res.settings.provider;
+        ui.ws.copilot_meta.has_local_config = res.settings.has_local_config;
+        ui.ws.copilot_meta.local_model = res.settings.local_model;
+        ui.ws.copilot_meta.local_private_context = res.settings.local_private_context;
+      }
+      renderCop();
+      showToast(next === 'local' ? 'Mode IA basculé vers Local (Mon Mac)' : 'Mode IA basculé vers Cloud Gemini');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  applyLocalPreset(kind) {
+    const inp = document.getElementById('cpLocalUrlInp');
+    if (!inp) return;
+    inp.value = kind === 'lmstudio' ? 'http://100.x.y.z:1234' : 'http://100.x.y.z:11434';
+    inp.focus();
+  },
+  async detectLocalModels() {
+    const urlVal = (document.getElementById('cpLocalUrlInp')?.value || '').trim();
+    const keyVal = (document.getElementById('cpLocalKeyInp')?.value || '').trim();
+    if (!urlVal) {
+      ui.copilotTestResult = { ok: false, message: 'Saisissez d\'abord l\'URL Tailscale de votre Mac (ex. http://100.x.y.z:11434).' };
+      renderCop();
+      return;
+    }
+    ui.copilotLocalDetecting = true;
+    ui.copilotTestResult = { ok: true, message: 'Détection des modèles locaux en cours…' };
+    renderCop();
+    try {
+      const res = await api.detectLocalModels({ local_base_url: urlVal, local_api_key: keyVal || null });
+      ui.copilotLocalModels = res.models || [];
+      if (ui.copilotSettings) ui.copilotSettings.local_base_url = urlVal;
+      if (ui.copilotLocalModels.length && ui.copilotSettings && !ui.copilotSettings.local_model) {
+        ui.copilotSettings.local_model = ui.copilotLocalModels[0].id;
+      }
+      ui.copilotTestResult = { ok: true, message: res.message || `${ui.copilotLocalModels.length} modèle(s) détecté(s).` };
+    } catch (err) {
+      ui.copilotLocalModels = [];
+      ui.copilotTestResult = { ok: false, message: err.message };
+    } finally {
+      ui.copilotLocalDetecting = false;
+      renderCop();
+    }
+  },
+  async saveCopilotSettings() {
+    const tab = ui.copilotSettingsTab || (ui.copilotSettings?.provider === 'local' ? 'local' : 'gemini');
+    let payload;
+    if (tab === 'local') {
+      const urlVal = (document.getElementById('cpLocalUrlInp')?.value || '').trim();
+      const customModel = (document.getElementById('cpLocalModelCustomInp')?.value || '').trim();
+      const selModel = (document.getElementById('cpLocalModelSel')?.value || '').trim();
+      const localKey = (document.getElementById('cpLocalKeyInp')?.value || '').trim();
+      const privChk = !!document.getElementById('cpLocalPrivChk')?.checked;
+      payload = {
+        provider: 'local',
+        local_base_url: urlVal,
+        local_model: customModel || selModel,
+        local_api_key: localKey || null,
+        local_private_context: privChk,
+      };
+    } else {
+      const model = document.getElementById('cpModelSel')?.value || 'gemini-3.8-flash';
+      const dailyLimit = Number(document.getElementById('cpLimitInp')?.value ?? 50);
+      const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
+      payload = {
+        provider: 'gemini',
         model,
         daily_limit: isNaN(dailyLimit) ? 50 : dailyLimit,
         api_key: keyVal || null,
-      });
+      };
+    }
+    try {
+      const res = await api.saveCopilotSettings(payload);
       ui.copilotSettings = res.settings;
       if (ui.ws?.copilot_meta) {
+        ui.ws.copilot_meta.provider = res.settings.provider;
         ui.ws.copilot_meta.has_api_key = res.settings.has_api_key;
         ui.ws.copilot_meta.model = res.settings.model;
+        ui.ws.copilot_meta.has_local_config = res.settings.has_local_config;
+        ui.ws.copilot_meta.local_model = res.settings.local_model;
+        ui.ws.copilot_meta.local_private_context = res.settings.local_private_context;
       }
       ui.copilotTestResult = null;
       if (document.getElementById('cpKeyInp')) document.getElementById('cpKeyInp').value = '';
+      if (document.getElementById('cpLocalKeyInp')) document.getElementById('cpLocalKeyInp').value = '';
       renderCop();
-      showToast('Réglages Copilot Gemini enregistrés');
+      showToast(tab === 'local' ? 'Réglages LLM Local enregistrés et activés' : 'Réglages Copilot Gemini enregistrés');
     } catch (err) {
       showToast(err.message, true);
     }
@@ -2047,18 +2140,46 @@ window.appActions = {
       ui.copilotSettings = res.settings;
       ui.copilotTestResult = null;
       renderCop();
-      showToast('Clé API supprimée (mode hors-ligne actif)');
+      showToast('Clé API Gemini supprimée (mode hors-ligne actif)');
+    } catch (err) {
+      showToast(err.message, true);
+    }
+  },
+  async clearLocalApiKey() {
+    try {
+      const res = await api.saveCopilotSettings({ clear_local_key: true });
+      ui.copilotSettings = res.settings;
+      ui.copilotTestResult = null;
+      renderCop();
+      showToast('Jeton Bearer local supprimé');
     } catch (err) {
       showToast(err.message, true);
     }
   },
   async testCopilotKey() {
-    const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
-    const model = document.getElementById('cpModelSel')?.value || ui.copilotSettings?.model || 'gemini-3.8-flash';
-    ui.copilotTestResult = { ok: true, message: 'Test de connexion Gemini en cours…' };
+    const tab = ui.copilotSettingsTab || (ui.copilotSettings?.provider === 'local' ? 'local' : 'gemini');
+    let reqBody;
+    if (tab === 'local') {
+      const urlVal = (document.getElementById('cpLocalUrlInp')?.value || ui.copilotSettings?.local_base_url || '').trim();
+      const customModel = (document.getElementById('cpLocalModelCustomInp')?.value || '').trim();
+      const selModel = (document.getElementById('cpLocalModelSel')?.value || ui.copilotSettings?.local_model || '').trim();
+      const localKey = (document.getElementById('cpLocalKeyInp')?.value || '').trim();
+      reqBody = {
+        provider: 'local',
+        local_base_url: urlVal,
+        local_model: customModel || selModel,
+        local_api_key: localKey || null,
+      };
+      ui.copilotTestResult = { ok: true, message: 'Test de connexion au modèle local en cours…' };
+    } else {
+      const keyVal = (document.getElementById('cpKeyInp')?.value || '').trim();
+      const model = document.getElementById('cpModelSel')?.value || ui.copilotSettings?.model || 'gemini-3.8-flash';
+      reqBody = { provider: 'gemini', api_key: keyVal || null, model };
+      ui.copilotTestResult = { ok: true, message: 'Test de connexion Gemini en cours…' };
+    }
     renderCop();
     try {
-      const res = await api.testCopilotConnection({ api_key: keyVal || null, model });
+      const res = await api.testCopilotConnection(reqBody);
       ui.copilotTestResult = res;
     } catch (err) {
       ui.copilotTestResult = { ok: false, message: err.message };
@@ -2225,6 +2346,9 @@ window.appActions = {
     ui.pilotesOpen = false;
     ui.copilotSettings = null;
     ui.copilotSettingsOpen = false;
+    ui.copilotSettingsTab = null;
+    ui.copilotLocalModels = [];
+    ui.copilotLocalDetecting = false;
     ui.copilotTestResult = null;
     ui.copilotThreads = [];
     ui.copilotThreadId = null;

@@ -15,8 +15,12 @@ from pydantic import BaseModel
 from backend.copilot import (
     _sanitize_pilot_overrides,
     answer_copilot,
+    detect_local_models,
     run_copilot_turn,
+    run_local_copilot_turn,
     test_gemini_connection,
+    test_local_connection,
+    validate_local_base_url,
 )
 from backend.db import (
     UPLOADS_DIR,
@@ -42,6 +46,7 @@ from backend.db import (
     record_copilot_usage,
     reset_to_demo_state,
     resolve_gemini_api_key,
+    resolve_local_api_key,
     restore_db_snapshot,
     save_copilot_settings,
     update_user_password,
@@ -228,15 +233,30 @@ class CopilotReq(BaseModel):
 
 
 class CopilotSettingsReq(BaseModel):
-    model: str = "gemini-3.8-flash"
-    daily_limit: int = 50
+    provider: str | None = None
+    model: str | None = None
+    daily_limit: int | None = None
     api_key: str | None = None
     clear_key: bool = False
+    local_base_url: str | None = None
+    local_model: str | None = None
+    local_api_key: str | None = None
+    clear_local_key: bool = False
+    local_private_context: bool | None = None
 
 
 class CopilotTestReq(BaseModel):
+    provider: str | None = None
     api_key: str | None = None
     model: str | None = None
+    local_base_url: str | None = None
+    local_model: str | None = None
+    local_api_key: str | None = None
+
+
+class CopilotLocalDetectReq(BaseModel):
+    local_base_url: str | None = None
+    local_api_key: str | None = None
 
 
 class CopilotThreadReq(BaseModel):
@@ -366,8 +386,12 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
     cs_meta = get_copilot_settings(conn) if user.get("role") == "DAF" else None
     copilot_meta = {
         "enabled": user.get("role") == "DAF",
+        "provider": cs_meta["provider"] if cs_meta else "gemini",
         "has_api_key": bool(cs_meta["has_api_key"]) if cs_meta else False,
         "model": cs_meta["model"] if cs_meta else None,
+        "has_local_config": bool(cs_meta["has_local_config"]) if cs_meta else False,
+        "local_model": cs_meta["local_model"] if cs_meta else "",
+        "local_private_context": bool(cs_meta["local_private_context"]) if cs_meta else False,
         "daily_limit": cs_meta["daily_limit"] if cs_meta else 0,
         "requests_today": cs_meta["usage_today"]["requests"] if cs_meta else 0,
     }
@@ -1258,15 +1282,32 @@ def update_copilot_settings_endpoint(
     req: CopilotSettingsReq,
     user: dict[str, Any] = Depends(require_daf),
 ) -> dict[str, Any]:
+    clean_local_url: str | None = None
+    if req.local_base_url is not None:
+        raw_url = req.local_base_url.strip()
+        if raw_url:
+            try:
+                clean_local_url = validate_local_base_url(raw_url)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+        else:
+            clean_local_url = ""
+
     with get_conn() as conn:
         try:
             settings = save_copilot_settings(
                 conn,
+                updated_by=user["full_name"],
                 model=req.model,
                 daily_limit=req.daily_limit,
-                updated_by=user["full_name"],
                 api_key=req.api_key,
                 clear_key=req.clear_key,
+                provider=req.provider,
+                local_base_url=clean_local_url,
+                local_model=req.local_model,
+                local_api_key=req.local_api_key,
+                clear_local_key=req.clear_local_key,
+                local_private_context=req.local_private_context,
             )
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -1276,12 +1317,36 @@ def update_copilot_settings_endpoint(
             "UPDATE_COPILOT_SETTINGS",
             "COPILOT",
             {
+                "provider": settings["provider"],
                 "model": settings["model"],
+                "local_model": settings["local_model"],
+                "local_private_context": settings["local_private_context"],
                 "daily_limit": settings["daily_limit"],
                 "key_action": "cleared" if req.clear_key else ("updated" if (req.api_key and req.api_key.strip()) else "unchanged"),
+                "local_key_action": "cleared" if req.clear_local_key else ("updated" if (req.local_api_key and req.local_api_key.strip()) else "unchanged"),
             },
         )
         return {"settings": settings}
+
+
+@app.post("/api/copilot/local/models")
+def detect_copilot_local_models_endpoint(
+    req: CopilotLocalDetectReq,
+    user: dict[str, Any] = Depends(require_daf),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        cur = get_copilot_settings(conn)
+        saved_local_key, _ = resolve_local_api_key(conn)
+    raw_url = (req.local_base_url if req.local_base_url is not None else cur["local_base_url"]).strip()
+    local_key = (req.local_api_key or "").strip() or saved_local_key
+    try:
+        clean_url = validate_local_base_url(raw_url)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    try:
+        return detect_local_models(clean_url, local_api_key=local_key)
+    except RuntimeError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
 
 
 @app.post("/api/copilot/settings/test")
@@ -1292,6 +1357,18 @@ def test_copilot_settings_endpoint(
     with get_conn() as conn:
         cur = get_copilot_settings(conn)
         saved_key, _ = resolve_gemini_api_key(conn)
+        saved_local_key, _ = resolve_local_api_key(conn)
+    provider = (req.provider or cur["provider"] or "gemini").strip().lower()
+    if provider == "local":
+        raw_url = (req.local_base_url if req.local_base_url is not None else cur["local_base_url"]).strip()
+        local_model = (req.local_model if req.local_model is not None else cur["local_model"]).strip()
+        local_key = (req.local_api_key or "").strip() or saved_local_key
+        try:
+            return test_local_connection(raw_url, local_model, local_api_key=local_key)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except RuntimeError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
     key = (req.api_key or "").strip() or saved_key
     model = normalize_gemini_model((req.model or "").strip() or cur["model"])
     if not key:
@@ -1355,6 +1432,7 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
         _, frozen_map = _load_monthly_closes(conn, 2026)
         settings = get_copilot_settings(conn)
         api_key, _ = resolve_gemini_api_key(conn)
+        local_api_key, _ = resolve_local_api_key(conn)
 
         thread_id = req.thread_id
         history: list[dict[str, Any]] = []
@@ -1370,18 +1448,32 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
 
         append_copilot_message(conn, thread_id, "user", question, {"context_tag": req.context_tag})
 
-    result = run_copilot_turn(
-        question=question,
-        ws_payload=ws,
-        frozen_map=frozen_map,
-        history=history,
-        api_key=api_key,
-        model=settings["model"],
-        daily_limit=settings["daily_limit"],
-        requests_today=settings["usage_today"]["requests"],
-        context_tag=req.context_tag,
-        context_note=req.context_note,
-    )
+    if settings["provider"] == "local":
+        result = run_local_copilot_turn(
+            question=question,
+            ws_payload=ws,
+            frozen_map=frozen_map,
+            history=history,
+            local_base_url=settings["local_base_url"],
+            local_model=settings["local_model"],
+            local_api_key=local_api_key,
+            local_private_context=settings["local_private_context"],
+            context_tag=req.context_tag,
+            context_note=req.context_note,
+        )
+    else:
+        result = run_copilot_turn(
+            question=question,
+            ws_payload=ws,
+            frozen_map=frozen_map,
+            history=history,
+            api_key=api_key,
+            model=settings["model"],
+            daily_limit=settings["daily_limit"],
+            requests_today=settings["usage_today"]["requests"],
+            context_tag=req.context_tag,
+            context_note=req.context_note,
+        )
 
     with get_conn() as conn:
         if result["mode"] == "gemini":
@@ -1390,13 +1482,19 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
                 result["usage"].get("input_tokens", 0),
                 result["usage"].get("output_tokens", 0),
             )
+        provider_used = result.get("provider", settings["provider"])
         requested_model = result.get("requested_model", result["model"])
         failover_used = bool(result.get("failover_used"))
+        privacy_mode = result.get("privacy_mode", "anonymized")
+        tools_unsupported = bool(result.get("tools_unsupported"))
         meta = {
             "mode": result["mode"],
+            "provider": provider_used,
             "model": result["model"],
             "requested_model": requested_model,
             "failover_used": failover_used,
+            "privacy_mode": privacy_mode,
+            "tools_unsupported": tools_unsupported,
             "proposed_actions": result["proposed_actions"],
             "simulations": result["simulations"],
             "tools_used": result["tools_used"],
@@ -1411,9 +1509,12 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
             {
                 "thread_id": thread_id,
                 "mode": result["mode"],
+                "provider": provider_used,
                 "model": result["model"],
                 "requested_model": requested_model,
                 "failover_used": failover_used,
+                "privacy_mode": privacy_mode,
+                "tools_unsupported": tools_unsupported,
                 "context_tag": req.context_tag,
                 "tools_used": result["tools_used"],
             },
@@ -1427,9 +1528,12 @@ def copilot_chat(req: CopilotReq, user: dict[str, Any] = Depends(require_daf)) -
         "thread_id": thread_id,
         "threads": threads,
         "mode": result["mode"],
+        "provider": provider_used,
         "model": result["model"],
         "requested_model": requested_model,
         "failover_used": failover_used,
+        "privacy_mode": privacy_mode,
+        "tools_unsupported": tools_unsupported,
         "proposed_actions": result["proposed_actions"],
         "simulations": result["simulations"],
         "usage": result["usage"],

@@ -725,6 +725,200 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         self.assertTrue(t_res["failover_used"])
         self.assertIn("repli auto", t_res["message"])
 
+    def test_copilot_local_llm_detection_ssrf_tools_and_privacy(self) -> None:
+        from unittest.mock import patch
+        from backend.copilot import LocalLLMError, build_anonymized_context, validate_local_base_url
+        from backend.db import decrypt_secret, resolve_local_api_key
+        from backend.main import (
+            CopilotLocalDetectReq,
+            CopilotSettingsReq,
+            CopilotTestReq,
+            detect_copilot_local_models_endpoint,
+            require_daf,
+            reset_demo_endpoint,
+            test_copilot_settings_endpoint,
+            update_copilot_settings_endpoint,
+        )
+
+        # 1) Anti-SSRF : bloque public / metadata / identifiants, autorise Tailscale & LAN
+        for bad_url in (
+            "https://evil.example.com",
+            "http://8.8.8.8:11434",
+            "http://169.254.169.254/latest/meta-data",
+            "http://user:pass@100.80.12.34:11434",
+            "ftp://100.80.12.34:11434",
+        ):
+            with self.assertRaises(ValueError, msg=f"SSRF non bloquée : {bad_url}"):
+                validate_local_base_url(bad_url)
+        for good_url in (
+            "http://100.80.12.34:11434",
+            "http://macbook.tail1234.ts.net:11434",
+            "http://192.168.1.20:1234",
+            "http://localhost:11434",
+        ):
+            self.assertTrue(validate_local_base_url(good_url).startswith("http"))
+
+        # Rejet HTTP 400 sur /api/copilot/local/models si URL publique
+        with self.assertRaises(HTTPException) as ctx_ssrf:
+            detect_copilot_local_models_endpoint(
+                CopilotLocalDetectReq(local_base_url="http://8.8.8.8:11434"),
+                user=self.daf,
+            )
+        self.assertEqual(ctx_ssrf.exception.status_code, 400)
+
+        # RBAC non-DAF -> 403
+        with self.assertRaises(HTTPException) as ctx_cac:
+            require_daf(self.cac)
+        self.assertEqual(ctx_cac.exception.status_code, 403)
+
+        # 2) Détection universelle : Ollama natif (/api/tags) puis fallback OpenAI (/v1/models)
+        with patch(
+            "backend.copilot._http_get_json",
+            return_value={
+                "models": [
+                    {"name": "qwen3.5:9b", "size": int(6.5 * 1024 ** 3), "details": {"parameter_size": "9B", "family": "qwen3"}},
+                    {"name": "ministral-3:14b", "size": int(9.5 * 1024 ** 3), "details": {"parameter_size": "14B", "family": "mistral"}},
+                ]
+            },
+        ):
+            det_ollama = detect_copilot_local_models_endpoint(
+                CopilotLocalDetectReq(local_base_url="http://100.80.12.34:11434"),
+                user=self.daf,
+            )
+        self.assertTrue(det_ollama["ok"])
+        self.assertEqual(det_ollama["runtime"], "ollama")
+        self.assertEqual(len(det_ollama["models"]), 2)
+        self.assertEqual(det_ollama["models"][0]["size_gb"], 6.5)
+
+        def fake_get_lmstudio(url, local_api_key="", timeout=8):
+            if url.endswith("/api/tags"):
+                raise RuntimeError("404 not found")
+            return {"data": [{"id": "qwen3.5-9b-mlx", "owned_by": "lmstudio"}]}
+
+        with patch("backend.copilot._http_get_json", side_effect=fake_get_lmstudio):
+            det_lms = detect_copilot_local_models_endpoint(
+                CopilotLocalDetectReq(local_base_url="http://100.80.12.34:1234"),
+                user=self.daf,
+            )
+        self.assertEqual(det_lms["runtime"], "openai-compatible")
+        self.assertEqual(det_lms["models"][0]["id"], "qwen3.5-9b-mlx")
+
+        # 3) Persistance chiffrée du jeton Bearer local & conservation après reset_demo
+        secret_tok = "lm-local-secret-token-9876"
+        saved = update_copilot_settings_endpoint(
+            CopilotSettingsReq(
+                provider="local",
+                local_base_url="http://100.80.12.34:11434",
+                local_model="qwen3.5:9b",
+                local_api_key=secret_tok,
+                local_private_context=True,
+                api_key="AIzaSyCloudKeyKept_00000",
+            ),
+            user=self.daf,
+        )["settings"]
+        self.assertEqual(saved["provider"], "local")
+        self.assertTrue(saved["has_local_config"])
+        self.assertTrue(saved["has_local_api_key"])
+        self.assertTrue(saved["local_private_context"])
+        self.assertNotIn(secret_tok, saved["local_key_masked"])
+
+        with get_conn() as conn:
+            raw_local_enc = conn.execute("SELECT local_api_key_enc FROM copilot_settings WHERE id = 1").fetchone()["local_api_key_enc"]
+            self.assertTrue(raw_local_enc.startswith("v1:"))
+            self.assertEqual(decrypt_secret(raw_local_enc), secret_tok)
+            resolved_tok, src = resolve_local_api_key(conn)
+            self.assertEqual(resolved_tok, secret_tok)
+            self.assertEqual(src, "ui")
+
+        reset_demo_endpoint(self._make_req(), x_auth_token=None, user=self.daf)
+        with get_conn() as conn:
+            self.assertEqual(resolve_local_api_key(conn)[0], secret_tok)
+
+        # 4) Tool calling OpenAI + <think> stripping + Mode Privé Local (ne consomme PAS le quota Gemini)
+        captured_payloads = []
+        tool_responses = [
+            {
+                "usage": {"prompt_tokens": 100, "completion_tokens": 30},
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{
+                            "id": "call_local_1",
+                            "type": "function",
+                            "function": {"name": "simulate_what_if", "arguments": '{"pilotes_overrides":{"dso":75},"stress_id":"ref"}'},
+                        }],
+                    }
+                }],
+            },
+            {
+                "usage": {"prompt_tokens": 180, "completion_tokens": 45},
+                "choices": [{
+                    "message": {
+                        "role": "assistant",
+                        "content": "<think>INTERNAL_LOCAL_THOUGHT</think>\nSimulation locale terminée : DSO à **75 j**.",
+                    }
+                }],
+            },
+        ]
+
+        def fake_local_chat(base_url, payload, local_api_key="", timeout=95):
+            captured_payloads.append(payload)
+            return tool_responses[len(captured_payloads) - 1]
+
+        with patch("backend.copilot._call_local_openai_chat", side_effect=fake_local_chat):
+            res_loc = copilot_chat(CopilotReq(question="Simule DSO 75j et rappelle les factures Loi 69-21"), user=self.daf)
+
+        self.assertEqual(res_loc["mode"], "local")
+        self.assertEqual(res_loc["provider"], "local")
+        self.assertEqual(res_loc["privacy_mode"], "private_local")
+        self.assertFalse(res_loc["tools_unsupported"])
+        self.assertEqual(len(res_loc["simulations"]), 1)
+        self.assertNotIn("INTERNAL_LOCAL_THOUGHT", res_loc["reply"])
+        # Mode Privé Local inclut bien les tiers/banques dans le system prompt local
+        sys_txt = captured_payloads[0]["messages"][0]["content"]
+        self.assertIn("private_local_details", sys_txt)
+        self.assertIn("attijariwafa_bank", sys_txt)
+        # Quota quotidien Gemini NON consommé par un appel local
+        self.assertEqual(res_loc["settings"]["usage_today"]["requests"], 0)
+
+        # 5) Repli gracieux si un modèle local ne supporte pas les outils
+        no_tools_calls = []
+
+        def fake_no_tools(base_url, payload, local_api_key="", timeout=95):
+            no_tools_calls.append("tools" in payload)
+            if "tools" in payload:
+                raise LocalLLMError("HTTP 400: model does not support tools", status_code=400, raw_message="model does not support tools")
+            return {"choices": [{"message": {"content": "Réponse texte sans outils."}}]}
+
+        with patch("backend.copilot._call_local_openai_chat", side_effect=fake_no_tools):
+            res_nt = copilot_chat(CopilotReq(question="Synthèse"), user=self.daf)
+        self.assertEqual(no_tools_calls, [True, False])
+        self.assertEqual(res_nt["mode"], "local")
+        self.assertTrue(res_nt["tools_unsupported"])
+
+        # 6) Mac éteint / injoignable -> bascule offline uniquement (JAMAIS vers Gemini Cloud)
+        with patch("backend.copilot._call_local_openai_chat", side_effect=LocalLLMError("Connection refused", status_code=None)), \
+             patch("backend.copilot._call_gemini_rest") as mock_gemini_cloud:
+            res_down = copilot_chat(CopilotReq(question="Impact ciment +2%"), user=self.daf)
+        mock_gemini_cloud.assert_not_called()
+        self.assertEqual(res_down["mode"], "offline")
+        self.assertIn("aucun envoi cloud", res_down["reply"])
+
+        # 7) Test connexion locale + isolation stricte au retour sur Gemini Cloud
+        with patch("backend.copilot._call_local_openai_chat", return_value={"choices": [{"message": {"content": "<think>x</think>OK"}}]}):
+            t_loc = test_copilot_settings_endpoint(
+                CopilotTestReq(provider="local", local_base_url="http://100.80.12.34:11434", local_model="qwen3.5:9b"),
+                user=self.daf,
+            )
+        self.assertTrue(t_loc["ok"])
+        self.assertEqual(t_loc["provider"], "local")
+        self.assertIn("OK", t_loc["message"])
+
+        # Retour sur Gemini -> contexte strictement anonymisé sans private_local_details
+        ws = get_workspace(stress_id="ref", user=self.daf)
+        self.assertNotIn("private_local_details", build_anonymized_context(ws))
+
 
 if __name__ == "__main__":
     unittest.main()

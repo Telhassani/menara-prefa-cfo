@@ -1,11 +1,14 @@
 """Copilot IA DAF — Gemini 3.8 Flash / 3.5 Flash-Lite (REST stdlib) + Tool Calling Python CGNC + confidentialité stricte."""
 from __future__ import annotations
 
+import ipaddress
 import json
+import re
 import time
 import urllib.error
 import urllib.request
 from typing import Any, Callable
+from urllib.parse import urlparse
 
 from backend.engine import compute_13s, compute_60m
 
@@ -166,6 +169,49 @@ def build_anonymized_context(ws_payload: dict[str, Any], active_context: str = "
             "critical_failures": ws_payload["controls"]["critical_failures"],
         },
     }
+
+
+def build_local_private_context(ws_payload: dict[str, Any], active_context: str = "general") -> dict[str, Any]:
+    """Étend le contexte anonymisé avec tiers/banques UNIQUEMENT pour le mode local privé opt-in."""
+    ctx = build_anonymized_context(ws_payload, active_context=active_context)
+    daily = ws_payload.get("daily", {})
+    schedule = ws_payload.get("week_schedule", [])
+    open_69 = [
+        {
+            "due_date": w.get("due_date", ""),
+            "tiers": w.get("tiers", ""),
+            "ice": w.get("ice", "—"),
+            "anciennete": w.get("anciennete", "—"),
+            "nature": w.get("nature", ""),
+            "banque": w.get("banque", ""),
+            "montant_mad": round(float(w.get("montant", 0.0)), 0),
+        }
+        for w in schedule
+        if w.get("is_loi69") and not w.get("is_paid")
+    ]
+    upcoming_s1 = [
+        {
+            "due_date": w.get("due_date", ""),
+            "tiers": w.get("tiers", ""),
+            "nature": w.get("nature", ""),
+            "banque": w.get("banque", ""),
+            "montant_mad": round(float(w.get("montant", 0.0)), 0),
+            "is_in": bool(w.get("is_in")),
+            "is_loi69": bool(w.get("is_loi69")),
+        }
+        for w in schedule
+        if not w.get("is_paid")
+    ][:12]
+    ctx["private_local_details"] = {
+        "banks_mad": {
+            "attijariwafa_bank": round(float(daily.get("awb_matin", 0.0)), 0),
+            "bcp": round(float(daily.get("bcp_matin", 0.0)), 0),
+            "caisse": round(float(daily.get("caisse_matin", 0.0)), 0),
+        },
+        "open_loi69_invoices": open_69,
+        "upcoming_s1_schedule": upcoming_s1,
+    }
+    return ctx
 
 
 # ---------------------------------------------------------------------------
@@ -521,8 +567,22 @@ def test_gemini_connection(api_key: str, model: str = "gemini-3.8-flash") -> dic
     }
 
 
-def _build_system_prompt(anon_ctx: dict[str, Any], context_note: str = "") -> str:
+def _build_system_prompt(ctx: dict[str, Any], context_note: str = "", *, private_local: bool = False) -> str:
     extra = f"\nFocus écran actuel : {context_note.strip()}" if context_note.strip() else ""
+    if private_local:
+        privacy_rule = (
+            "4. **Mode Privé Local (100 % sur le réseau Tailscale du DAF)** : tu as accès aux agrégats et aux détails "
+            "locaux (`private_local_details` : soldes Attijariwafa Bank / BCP / Caisse, factures Loi 69-21 et flux S1). "
+            "Cite ces noms de tiers, ICE et banques uniquement lorsque pertinent dans tes analyses et mémos internes.\n"
+        )
+        ctx_header = "### Données financières en direct (Mode Privé Local — SQLite)"
+    else:
+        privacy_rule = (
+            "4. **Confidentialité zéro fuite** : tu ne reçois volontairement aucun nom de client, fournisseur, ICE ou numéro de compte bancaire. "
+            "Pour les e-mails de relance, mémos ou flux types, utilise des balises explicites comme `[Nom Client]`, `[Montant]`, `[Échéance]`, "
+            "sauf si le DAF tape lui-même un nom dans sa demande.\n"
+        )
+        ctx_header = "### Agrégats financiers anonymisés en direct (SQLite)"
     return (
         "Tu es le **Copilot IA DAF Senior** de **Menara Préfa Global** (Marrakech, industrie du béton préfabriqué, ~700 MDH/an, filiale de Menara Holding).\n"
         "Tu maîtrises parfaitement le **CGNC Maroc**, la **Loi de Finances 50-25** (IS seuil 100 MDH, CM 0,25%, CSS), la **Loi 69-21** (délais de paiement 60j/120j), **SIMPL-TVA**, **CNSS Damancom**, **BFR / 13 semaines** et la gouvernance DAF.\n\n"
@@ -530,11 +590,11 @@ def _build_system_prompt(anon_ctx: dict[str, Any], context_note: str = "") -> st
         "1. **Langue & ton** : réponds toujours en **français exécutif**, clair, concis, structuré en Markdown (titres courts, puces, tableaux comparatifs pour les chiffres, valeurs en **MDH**, **%** ou **jours**).\n"
         "2. **Exactitude mathématique** : dès que l'utilisateur pose une question « What-if » ou de sensibilité (ex. ciment +2%, DSO +10j, croissance, taux dette, réintégrations IS), **appelle OBLIGATOIREMENT `simulate_what_if`** et cite les résultats exacts retournés par le moteur Python. Ne fais jamais d'approximation mentale si un outil s'applique.\n"
         "3. **Actions directes** : si l'utilisateur te demande de modifier un pilote, créer/cloner ou activer un scénario, ajouter une tâche DAF ou ajouter un flux S1, **appelle `propose_action`**. Ne prétends jamais que l'action est déjà appliquée : précise qu'il suffit de cliquer sur **Appliquer** dans la carte ci-dessous.\n"
-        "4. **Confidentialité zéro fuite** : tu ne reçois volontairement aucun nom de client, fournisseur, ICE ou numéro de compte bancaire. Pour les e-mails de relance, mémos ou flux types, utilise des balises explicites comme `[Nom Client]`, `[Montant]`, `[Échéance]`, sauf si le DAF tape lui-même un nom dans sa demande.\n"
+        f"{privacy_rule}"
         "5. **Livrables Conseil** : lorsque demandé, rédige des notes prêtes à copier/exporter (synthèse clôture, flash Conseil Menara Holding, e-mail de relance).\n"
         f"{extra}\n\n"
-        "### Agrégats financiers anonymisés en direct (SQLite)\n"
-        f"```json\n{json.dumps(anon_ctx, ensure_ascii=False)}\n```"
+        f"{ctx_header}\n"
+        f"```json\n{json.dumps(ctx, ensure_ascii=False)}\n```"
     )
 
 
@@ -759,9 +819,12 @@ def run_copilot_turn(
         return {
             "reply": final_text,
             "mode": "gemini",
+            "provider": "gemini",
             "model": active_model,
             "requested_model": model,
             "failover_used": active_model != model,
+            "privacy_mode": "anonymized",
+            "tools_unsupported": False,
             "proposed_actions": proposed_actions,
             "simulations": simulations,
             "usage": {"input_tokens": in_tok, "output_tokens": out_tok},
@@ -770,3 +833,504 @@ def run_copilot_turn(
         }
     except Exception as exc:
         return offline_response(f"appel Gemini indisponible ({str(exc)[:180]}). Réponse calculée localement.")
+
+
+# ---------------------------------------------------------------------------
+# 6. Moteur LLM Local (Ollama / LM Studio / OpenAI-compatible via Tailscale)
+# ---------------------------------------------------------------------------
+_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+_LINK_LOCAL_V4 = ipaddress.ip_network("169.254.0.0/16")
+_LINK_LOCAL_V6 = ipaddress.ip_network("fe80::/10")
+_THINK_TAG_RE = re.compile(r"<think>.*?</think>\s*", re.DOTALL | re.IGNORECASE)
+
+_OPENAI_TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "simulate_what_if",
+            "description": (
+                "Exécute une simulation financière exacte sur le moteur Python CGNC v2 (2026P + Trésorerie 13S). "
+                "À appeler OBLIGATOIREMENT avant de citer l'impact chiffré d'une variation de pilote."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "pilotes_overrides": {
+                        "type": "object",
+                        "description": (
+                            "Dictionnaire des pilotes à tester (ex: a61211, a61212, a61213, a61219 en %, "
+                            "growth en %, coefMat, coefExt, salaryGrowth en %, dso, dio, dpo en jours, "
+                            "debtRate en %, reintAnnuel, deducAnnuel en MAD, tvaRegime='Encaissement'|'Débit')."
+                        ),
+                    },
+                    "stress_id": {
+                        "type": "string",
+                        "description": "Scénario de stress 13S : ref, delay4, cadrop, default ou comb.",
+                    },
+                },
+                "required": ["pilotes_overrides"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "propose_action",
+            "description": (
+                "Propose une carte d'action interactive (Appliquer / Annuler) au DAF. Ne modifie rien automatiquement. "
+                "Types supportés : update_pilotes, clone_scenario, activate_scenario, add_task, add_schedule_flow."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "action_type": {
+                        "type": "string",
+                        "enum": [
+                            "update_pilotes",
+                            "clone_scenario",
+                            "activate_scenario",
+                            "add_task",
+                            "add_schedule_flow",
+                        ],
+                    },
+                    "title": {"type": "string", "description": "Titre court de l'action (français)."},
+                    "rationale": {"type": "string", "description": "Justification financière concise."},
+                    "payload": {
+                        "type": "object",
+                        "description": (
+                            "Données de l'action : "
+                            "update_pilotes -> {pilotes: {...}}; "
+                            "clone_scenario -> {name: '...', pilotes?: {...}}; "
+                            "activate_scenario -> {slug: 'prudent'|'central'|'ambitieux'|...}; "
+                            "add_task -> {cadence, echeance, pole, tache, responsable}; "
+                            "add_schedule_flow -> {due_date, tiers, nature, banque, montant, is_in, is_loi69}."
+                        ),
+                    },
+                },
+                "required": ["action_type", "title", "rationale", "payload"],
+            },
+        },
+    },
+]
+
+
+class LocalLLMError(RuntimeError):
+    """Erreur structurée lors d'un appel à un serveur IA local (Ollama / OpenAI-compatible)."""
+
+    def __init__(self, message: str, status_code: int | None = None, raw_message: str = "") -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.raw_message = raw_message or message
+
+
+def validate_local_base_url(raw_url: str) -> str:
+    """Valide une URL de serveur local en bloquant toute cible publique ou link-local (anti-SSRF)."""
+    clean = (raw_url or "").strip().rstrip("/")
+    if not clean:
+        raise ValueError("L'URL du serveur local est requise (ex. http://100.x.y.z:11434).")
+    parsed = urlparse(clean)
+    if parsed.scheme not in ("http", "https"):
+        raise ValueError("Seuls les schémas http:// et https:// sont autorisés.")
+    if parsed.username or parsed.password:
+        raise ValueError("L'URL locale ne doit pas contenir d'identifiants intégrés (utilisez le champ Jeton Bearer).")
+    if parsed.query or parsed.fragment:
+        raise ValueError("L'URL locale ne doit pas contenir de paramètres ni d'ancre.")
+    host = (parsed.hostname or "").strip().lower()
+    if not host:
+        raise ValueError("Nom d'hôte ou adresse IP manquant dans l'URL locale.")
+
+    allowed = False
+    if host in ("localhost", "host.docker.internal") or host.endswith(".ts.net") or host.endswith(".local"):
+        allowed = True
+    else:
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.version == 4 and ip in _LINK_LOCAL_V4:
+                allowed = False
+            elif ip.version == 6 and ip in _LINK_LOCAL_V6:
+                allowed = False
+            elif ip.is_loopback or ip.is_private or (ip.version == 4 and ip in _TAILSCALE_NET):
+                allowed = True
+        except ValueError:
+            allowed = False
+
+    if not allowed:
+        raise ValueError(
+            "Adresse refusée (sécurité anti-SSRF) : utilisez uniquement une IP/nom Tailscale "
+            "(100.x.y.z, *.ts.net), un réseau privé LAN (192.168.x.x, 10.x.x.x, 172.16–31.x.x) ou localhost."
+        )
+    return clean
+
+
+def _strip_think_tags(text: str) -> str:
+    """Supprime les blocs <think>...</think> éventuellement émis par les modèles locaux raisonnants."""
+    if not text:
+        return ""
+    cleaned = _THINK_TAG_RE.sub("", text)
+    if "<think>" in cleaned.lower():
+        cleaned = re.split(r"<think>", cleaned, flags=re.IGNORECASE)[0]
+    return cleaned.strip()
+
+
+def _local_root_url(validated_url: str) -> str:
+    return validated_url[:-3].rstrip("/") if validated_url.endswith("/v1") else validated_url
+
+
+def _http_get_json(url: str, local_api_key: str = "", timeout: int = 8) -> dict[str, Any]:
+    headers = {"Accept": "application/json"}
+    if local_api_key:
+        headers["Authorization"] = f"Bearer {local_api_key}"
+    req = urllib.request.Request(url, method="GET", headers=headers)
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def detect_local_models(base_url: str, local_api_key: str = "", timeout: int = 8) -> dict[str, Any]:
+    """Détecte les modèles disponibles via Ollama (/api/tags) puis OpenAI-compatible (/v1/models)."""
+    clean_url = validate_local_base_url(base_url)
+    root_url = _local_root_url(clean_url)
+    errors: list[str] = []
+
+    # 1) Ollama natif (/api/tags) -> inclut la taille en Go et la famille
+    try:
+        data = _http_get_json(f"{root_url}/api/tags", local_api_key=local_api_key, timeout=timeout)
+        raw_models = data.get("models")
+        if isinstance(raw_models, list):
+            models = []
+            for item in raw_models:
+                if not isinstance(item, dict):
+                    continue
+                mid = str(item.get("name") or item.get("model") or "").strip()
+                if not mid:
+                    continue
+                size_bytes = item.get("size") or 0
+                details = item.get("details") if isinstance(item.get("details"), dict) else {}
+                models.append(
+                    {
+                        "id": mid,
+                        "size_gb": round(float(size_bytes) / (1024 ** 3), 1) if size_bytes else None,
+                        "parameter_size": str(details.get("parameter_size") or ""),
+                        "family": str(details.get("family") or ""),
+                    }
+                )
+            return {
+                "ok": True,
+                "runtime": "ollama",
+                "base_url": root_url,
+                "models": models,
+                "message": f"{len(models)} modèle(s) Ollama détecté(s) sur {root_url}.",
+            }
+    except Exception as exc:
+        errors.append(f"Ollama /api/tags: {str(exc)[:100]}")
+
+    # 2) Fallback universel OpenAI-compatible (/v1/models — LM Studio, MLX-LM, llama.cpp, vLLM)
+    try:
+        data = _http_get_json(f"{root_url}/v1/models", local_api_key=local_api_key, timeout=timeout)
+        raw_models = data.get("data")
+        if isinstance(raw_models, list):
+            models = []
+            for item in raw_models:
+                if not isinstance(item, dict):
+                    continue
+                mid = str(item.get("id") or "").strip()
+                if not mid:
+                    continue
+                models.append(
+                    {
+                        "id": mid,
+                        "size_gb": None,
+                        "parameter_size": "",
+                        "family": str(item.get("owned_by") or ""),
+                    }
+                )
+            return {
+                "ok": True,
+                "runtime": "openai-compatible",
+                "base_url": root_url,
+                "models": models,
+                "message": f"{len(models)} modèle(s) OpenAI-compatible détecté(s) sur {root_url}.",
+            }
+    except Exception as exc:
+        errors.append(f"OpenAI /v1/models: {str(exc)[:100]}")
+
+    raise RuntimeError(
+        f"Serveur local injoignable sur {root_url}. Vérifiez que Tailscale est actif et que votre moteur tourne "
+        f"avec accès réseau (Ollama : OLLAMA_HOST=0.0.0.0:11434 ollama serve · LM Studio : Serve on Local Network). "
+        f"Détails : {' | '.join(errors)}"
+    )
+
+
+def _call_local_openai_chat(
+    base_url: str,
+    payload: dict[str, Any],
+    local_api_key: str = "",
+    timeout: int = 95,
+) -> dict[str, Any]:
+    clean_url = validate_local_base_url(base_url)
+    root_url = _local_root_url(clean_url)
+    url = f"{root_url}/v1/chat/completions"
+    headers = {"Content-Type": "application/json", "Accept": "application/json"}
+    if local_api_key:
+        headers["Authorization"] = f"Bearer {local_api_key}"
+    data = json.dumps(payload).encode("utf-8")
+    req = urllib.request.Request(url, data=data, method="POST", headers=headers)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        raw_err = exc.read().decode("utf-8", errors="ignore")
+        try:
+            err_obj = json.loads(raw_err).get("error")
+            msg = err_obj.get("message", raw_err[:200]) if isinstance(err_obj, dict) else str(err_obj or raw_err[:200])
+        except Exception:
+            msg = raw_err[:200] or f"HTTP {exc.code}"
+        raise LocalLLMError(f"Erreur serveur local ({exc.code}) : {msg}", status_code=exc.code, raw_message=msg) from exc
+    except urllib.error.URLError as exc:
+        raise LocalLLMError(f"Serveur local injoignable : {exc.reason}", status_code=None, raw_message=str(exc.reason)) from exc
+
+
+def _is_tools_unsupported_error(exc: LocalLLMError) -> bool:
+    if exc.status_code not in (400, 422, 500):
+        return False
+    low = (exc.raw_message or str(exc)).lower()
+    return any(tok in low for tok in ("tool", "function", "does not support", "not supported"))
+
+
+def test_local_connection(base_url: str, model: str, local_api_key: str = "") -> dict[str, Any]:
+    clean_url = validate_local_base_url(base_url)
+    model_clean = (model or "").strip()
+    if not model_clean:
+        raise ValueError("Sélectionnez ou saisissez un nom de modèle local à tester.")
+    t0 = time.monotonic()
+    res = _call_local_openai_chat(
+        clean_url,
+        {
+            "model": model_clean,
+            "messages": [{"role": "user", "content": "Réponds uniquement par : OK"}],
+            "max_tokens": 64,
+            "temperature": 0.0,
+        },
+        local_api_key=local_api_key,
+        timeout=45,
+    )
+    latency_ms = int((time.monotonic() - t0) * 1000)
+    choices = res.get("choices") or []
+    raw_txt = ""
+    if choices and isinstance(choices[0], dict):
+        raw_txt = str((choices[0].get("message") or {}).get("content") or "")
+    text = _strip_think_tags(raw_txt)
+    return {
+        "ok": True,
+        "provider": "local",
+        "model": model_clean,
+        "requested_model": model_clean,
+        "failover_used": False,
+        "latency_ms": latency_ms,
+        "message": f"Connexion modèle local validée ({model_clean} · {latency_ms} ms) — réponse : {text or 'OK'}",
+    }
+
+
+def _parse_tool_args(raw_args: Any) -> dict[str, Any]:
+    if isinstance(raw_args, dict):
+        return raw_args
+    if isinstance(raw_args, str) and raw_args.strip():
+        try:
+            parsed = json.loads(raw_args)
+            return parsed if isinstance(parsed, dict) else {}
+        except Exception:
+            return {}
+    return {}
+
+
+def run_local_copilot_turn(
+    *,
+    question: str,
+    ws_payload: dict[str, Any],
+    frozen_map: dict[int, dict[str, Any]] | None,
+    history: list[dict[str, Any]],
+    local_base_url: str,
+    local_model: str,
+    local_api_key: str = "",
+    local_private_context: bool = False,
+    context_tag: str = "general",
+    context_note: str = "",
+) -> dict[str, Any]:
+    """Exécute un tour Copilot sur un LLM local (OpenAI-compatible / Ollama via Tailscale), sans jamais basculer vers le cloud."""
+    active_sc = ws_payload["active_scenario"]
+    base_pilotes = active_sc["pilotes"]
+    daily = ws_payload["daily"]
+    h13s = active_sc["h13s"]
+    privacy_mode = "private_local" if local_private_context else "anonymized"
+
+    def offline_response(reason: str) -> dict[str, Any]:
+        txt = answer_copilot(
+            question,
+            ws_payload["model"],
+            daily,
+            h13s,
+            ws_payload["week_schedule"],
+            active_sc["budget_2026"],
+            active_sc["name"],
+            ws_payload["audit_logs"],
+        )
+        prefix = f"> **Mode hors-ligne** : {reason}\n\n" if reason else ""
+        return {
+            "reply": prefix + txt,
+            "mode": "offline",
+            "provider": "local",
+            "model": "moteur-cgnc-local",
+            "requested_model": local_model or "local",
+            "failover_used": False,
+            "privacy_mode": privacy_mode,
+            "tools_unsupported": False,
+            "proposed_actions": [],
+            "simulations": [],
+            "usage": {"input_tokens": 0, "output_tokens": 0},
+            "tools_used": [],
+            "fallback_reason": reason,
+        }
+
+    if not local_base_url or not local_model:
+        return offline_response("serveur local Mac non configuré (cliquez sur **⚙ Réglages** → **💻 Local**).")
+
+    try:
+        clean_url = validate_local_base_url(local_base_url)
+    except ValueError as exc:
+        return offline_response(f"{exc} (aucun envoi cloud).")
+
+    ctx = (
+        build_local_private_context(ws_payload, active_context=context_tag)
+        if local_private_context
+        else build_anonymized_context(ws_payload, active_context=context_tag)
+    )
+    sys_prompt = _build_system_prompt(ctx, context_note=context_note, private_local=local_private_context)
+
+    messages: list[dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
+    for msg in history[-10:]:
+        role = "assistant" if msg.get("role") == "assistant" else "user"
+        txt = str(msg.get("content", "")).strip()
+        if txt:
+            messages.append({"role": role, "content": txt[:4000]})
+    messages.append({"role": "user", "content": question.strip()[:4000]})
+
+    proposed_actions: list[dict[str, Any]] = []
+    simulations: list[dict[str, Any]] = []
+    tools_used: list[str] = []
+    in_tok = 0
+    out_tok = 0
+    final_text = ""
+    tools_enabled = True
+    tools_unsupported = False
+
+    try:
+        for turn_idx in range(4):
+            payload: dict[str, Any] = {
+                "model": local_model,
+                "messages": messages,
+                "temperature": 0.2,
+                "max_tokens": 2048,
+            }
+            if tools_enabled:
+                payload["tools"] = _OPENAI_TOOLS
+                payload["tool_choice"] = "auto"
+
+            try:
+                resp = _call_local_openai_chat(clean_url, payload, local_api_key=local_api_key, timeout=95)
+            except LocalLLMError as exc:
+                if turn_idx == 0 and tools_enabled and _is_tools_unsupported_error(exc):
+                    tools_enabled = False
+                    tools_unsupported = True
+                    payload.pop("tools", None)
+                    payload.pop("tool_choice", None)
+                    resp = _call_local_openai_chat(clean_url, payload, local_api_key=local_api_key, timeout=95)
+                else:
+                    raise
+
+            usage = resp.get("usage") or {}
+            in_tok += int(usage.get("prompt_tokens") or 0)
+            out_tok += int(usage.get("completion_tokens") or 0)
+
+            choices = resp.get("choices") or []
+            if not choices:
+                break
+            assistant_msg = (choices[0].get("message") or {}) if isinstance(choices[0], dict) else {}
+            tool_calls = assistant_msg.get("tool_calls") or []
+            if not tool_calls:
+                final_text = _strip_think_tags(str(assistant_msg.get("content") or ""))
+                break
+
+            messages.append(
+                {
+                    "role": "assistant",
+                    "content": assistant_msg.get("content") or "",
+                    "tool_calls": tool_calls,
+                }
+            )
+            for tc in tool_calls:
+                fn = tc.get("function") or {}
+                fname = str(fn.get("name") or "")
+                args = _parse_tool_args(fn.get("arguments"))
+                call_id = str(tc.get("id") or f"call_{fname}_{turn_idx}")
+                tools_used.append(fname)
+                if fname == "simulate_what_if":
+                    sim = run_what_if_simulation(
+                        base_pilotes,
+                        daily,
+                        h13s,
+                        frozen_map,
+                        args.get("pilotes_overrides") or {},
+                        str(args.get("stress_id") or "ref"),
+                    )
+                    simulations.append(sim)
+                    result_obj: dict[str, Any] = sim
+                elif fname == "propose_action":
+                    act = build_proposed_action(
+                        str(args.get("action_type") or ""),
+                        str(args.get("title") or ""),
+                        str(args.get("rationale") or ""),
+                        args.get("payload") or {},
+                        base_pilotes,
+                        daily,
+                        h13s,
+                        frozen_map,
+                    )
+                    if act:
+                        proposed_actions.append(act)
+                        result_obj = {"queued": True, "action": act}
+                    else:
+                        result_obj = {"queued": False, "error": "Paramètres d'action invalides"}
+                else:
+                    result_obj = {"error": f"Outil inconnu : {fname}"}
+                messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": fname,
+                        "content": json.dumps(result_obj, ensure_ascii=False),
+                    }
+                )
+
+        if not final_text:
+            if proposed_actions:
+                final_text = "J'ai préparé l'action demandée ci-dessous. Vérifiez l'aperçu d'impact puis cliquez sur **Appliquer** pour l'enregistrer."
+            else:
+                final_text = "Analyse locale terminée sans contenu textuel supplémentaire."
+
+        return {
+            "reply": final_text,
+            "mode": "local",
+            "provider": "local",
+            "model": local_model,
+            "requested_model": local_model,
+            "failover_used": False,
+            "privacy_mode": privacy_mode,
+            "tools_unsupported": tools_unsupported,
+            "proposed_actions": proposed_actions,
+            "simulations": simulations,
+            "usage": {"input_tokens": in_tok, "output_tokens": out_tok},
+            "tools_used": sorted(set(tools_used)),
+            "fallback_reason": "",
+        }
+    except Exception as exc:
+        return offline_response(f"serveur local injoignable ({str(exc)[:180]}). Réponse calculée localement (aucun envoi cloud).")
+

@@ -140,6 +140,9 @@ export const api = {
   testCopilotConnection(payload = {}) {
     return this.request('/api/copilot/settings/test', { method: 'POST', body: payload });
   },
+  detectLocalModels(payload = {}) {
+    return this.request('/api/copilot/local/models', { method: 'POST', body: payload });
+  },
   getCopilotThreads() {
     return this.request('/api/copilot/threads');
   },
