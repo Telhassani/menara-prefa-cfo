@@ -1,61 +1,67 @@
-/* Menara Préfa Global — Cockpit Exécutif DAF · UI v2 (Light Éditorial & Dark Obsidian) */
+/* Menara Préfa Global — Cockpit Exécutif DAF · Palette « Pierre Minérale & Bleu Atlas Menara » (100 % WCAG AA/AAA) */
 html[data-theme="light"] {
-  --background: #f6f7f9;
-  --content: #f6f7f9;
+  --background: #f4f5f6;
+  --content: #f4f5f6;
   --card: #ffffff;
-  --card-subtle: #f8fafc;
-  --sidebar: #ffffff;
-  --card-border: #e5e7eb;
-  --border: #cbd5e1;
+  --card-subtle: #f8f9fa;
+  --sidebar: #fcfcfd;
+  --card-border: #e2e6ec;
+  --border: #bcc6d4;
   --foreground: #0f172a;
   --muted-foreground: #475569;
-  --subtle-foreground: #64748b;
+  --subtle-foreground: #526071;
   --primary: #0f3d5e;
   --primary-foreground: #ffffff;
   --secondary: #e2e8f0;
   --secondary-foreground: #0f172a;
-  --accent: #0d9488;
-  --success: #059669;
-  --warning: #d97706;
-  --error: #dc2626;
+  --accent: #0f766e;
+  --success: #047857;
+  --success-foreground: #ffffff;
+  --warning: #a1490a;
+  --warning-foreground: #ffffff;
+  --error: #b91c1c;
+  --error-foreground: #ffffff;
   --chart-1: #0f3d5e;
-  --chart-2: #0d9488;
-  --chart-3: #d97706;
-  --chart-4: #e11d48;
-  --chart-5: #64748b;
+  --chart-2: #0f766e;
+  --chart-3: #c2590a;
+  --chart-4: #be123c;
+  --chart-5: #526071;
   --chart-6: #334155;
-  --topbar-bg: rgba(255, 255, 255, 0.86);
+  --topbar-bg: rgba(255, 255, 255, 0.88);
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04), 0 1px 3px rgba(15, 23, 42, 0.03);
   --shadow-pop: 0 12px 32px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.08);
   --grid-line: rgba(15, 23, 42, 0.07);
 }
 
 html[data-theme="dark"] {
-  --background: #090d16;
-  --content: #090d16;
-  --card: #111827;
-  --card-subtle: #162033;
-  --sidebar: #0d1320;
-  --card-border: #1e293b;
-  --border: #334155;
+  --background: #0b101b;
+  --content: #0b101b;
+  --card: #121926;
+  --card-subtle: #182234;
+  --sidebar: #0e1422;
+  --card-border: #243044;
+  --border: #3b4c68;
   --foreground: #f1f5f9;
-  --muted-foreground: #94a3b8;
-  --subtle-foreground: #64748b;
-  --primary: #38bdf8;
-  --primary-foreground: #082f49;
+  --muted-foreground: #a3b3c9;
+  --subtle-foreground: #8496ae;
+  --primary: #56b4e9;
+  --primary-foreground: #071929;
   --secondary: #1e293b;
   --secondary-foreground: #f1f5f9;
   --accent: #2dd4bf;
   --success: #34d399;
-  --warning: #fbbf24;
+  --success-foreground: #04241a;
+  --warning: #f59e0b;
+  --warning-foreground: #1c1100;
   --error: #fb7185;
-  --chart-1: #38bdf8;
-  --chart-2: #2dd4bf;
-  --chart-3: #fbbf24;
+  --error-foreground: #2b0610;
+  --chart-1: #56b4e9;
+  --chart-2: #34d399;
+  --chart-3: #f59e0b;
   --chart-4: #fb7185;
   --chart-5: #94a3b8;
   --chart-6: #cbd5e1;
-  --topbar-bg: rgba(13, 19, 32, 0.84);
+  --topbar-bg: rgba(14, 20, 34, 0.86);
   --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.03);
   --shadow-pop: 0 18px 42px rgba(0, 0, 0, 0.56), 0 0 0 1px rgba(255, 255, 255, 0.06);
   --grid-line: rgba(148, 163, 184, 0.14);
@@ -118,24 +124,24 @@ html, body {
 .sidebar-shell.collapsed .sb-hide { display: none !important; }
 .sidebar-shell.collapsed .sb-center { justify-content: center; padding-left: 0; padding-right: 0; }
 
-/* Tints sémantiques */
+/* Tints sémantiques (mix 10% en clair pour garantir >= 4,78:1 WCAG AA) */
 .tint-primary {
-  background-color: color-mix(in srgb, var(--primary) 12%, transparent);
+  background-color: color-mix(in srgb, var(--primary) 10%, transparent);
   color: var(--primary);
   border-color: color-mix(in srgb, var(--primary) 28%, transparent);
 }
 .tint-success {
-  background-color: color-mix(in srgb, var(--success) 12%, transparent);
+  background-color: color-mix(in srgb, var(--success) 10%, transparent);
   color: var(--success);
   border-color: color-mix(in srgb, var(--success) 28%, transparent);
 }
 .tint-warning {
-  background-color: color-mix(in srgb, var(--warning) 13%, transparent);
+  background-color: color-mix(in srgb, var(--warning) 10%, transparent);
   color: var(--warning);
   border-color: color-mix(in srgb, var(--warning) 30%, transparent);
 }
 .tint-error {
-  background-color: color-mix(in srgb, var(--error) 12%, transparent);
+  background-color: color-mix(in srgb, var(--error) 10%, transparent);
   color: var(--error);
   border-color: color-mix(in srgb, var(--error) 28%, transparent);
 }
@@ -336,6 +342,15 @@ input[type="range"].studio-range::-webkit-slider-thumb {
   background: var(--primary);
   border: 2px solid var(--card);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+input[type="range"].studio-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 999px;
+  background: var(--primary);
+  border: 2px solid var(--card);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: pointer;
 }
 
 /* Tooltip interactif graphiques SVG */

@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=15" />
+  <link rel="stylesheet" href="/styles.css?v=16" />
 </head>
 <body class="antialiased">
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -32,7 +32,7 @@
         <p class="text-xs leading-relaxed" style="color:var(--muted-foreground);">Identifiez-vous pour accéder aux états financiers, à la trésorerie 13S et au coffre fiscal.</p>
       </div>
 
-      <div id="loginErrorBox" class="hidden p-3 rounded-xl border tint-error text-xs font-medium"></div>
+      <div id="loginErrorBox" role="alert" class="hidden p-3 rounded-xl border tint-error text-xs font-medium"></div>
 
       <form onsubmit="appActions.submitLogin(event)" class="space-y-4">
         <label class="block space-y-1.5">
@@ -48,7 +48,7 @@
           </div>
         </label>
 
-        <button id="loginSubmitBtn" type="submit" class="w-full h-10 rounded-xl text-sm font-semibold hover:opacity-92 transition-opacity flex items-center justify-center gap-2" style="background:var(--primary);color:var(--primary-foreground);">
+        <button id="loginSubmitBtn" type="submit" class="w-full h-10 rounded-xl text-sm font-semibold hover:opacity-90 transition-opacity flex items-center justify-center gap-2" style="background:var(--primary);color:var(--primary-foreground);">
           <span>Se connecter au Cockpit</span>
         </button>
       </form>
@@ -90,14 +90,14 @@
         </button>
 
         <div class="flex items-center justify-between gap-2 px-2 py-2 rounded-xl bg-[var(--card-subtle)] border border-[var(--card-border)] sb-center">
-          <button id="btnRolePill" onclick="appActions.openRoleModal()" title="Changer de profil / rôle RBAC" class="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-85 transition-opacity sb-hide">
+          <button id="btnRolePill" onclick="appActions.openRoleModal()" title="Changer de profil / rôle RBAC" class="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-85 transition-opacity sb-center">
             <div class="w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 tint-primary" id="roleUserInitials">MT</div>
-            <div class="min-w-0">
+            <div class="min-w-0 sb-hide">
               <div id="roleUserName" class="text-xs font-semibold leading-none truncate">M. Tazi</div>
               <div class="mt-1 leading-none"><span id="roleUserBadge" class="px-1.5 py-0.5 rounded font-mono text-[10px] font-semibold tint-primary">DAF</span></div>
             </div>
           </button>
-          <button id="btnThemeSb" onclick="appActions.toggleTheme()" title="Basculer Clair / Sombre" class="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--card)] border border-transparent hover:border-[var(--card-border)] shrink-0" style="color:var(--muted-foreground);" aria-label="Basculer thème Clair ou Sombre"></button>
+          <button id="btnThemeSb" onclick="appActions.toggleTheme()" title="Basculer Clair / Sombre" class="w-8 h-8 rounded-lg flex items-center justify-center hover:bg-[var(--card)] border border-transparent hover:border-[var(--card-border)] shrink-0 sb-hide" style="color:var(--muted-foreground);" aria-label="Basculer thème Clair ou Sombre"></button>
         </div>
       </div>
     </aside>
@@ -141,26 +141,26 @@
               <span>Pilotes</span>
             </button>
 
-            <button id="topPackLink" onclick="appActions.openExportStudio()" class="hidden md:inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg text-xs font-semibold hover:opacity-92 transition-opacity whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);">
+            <button id="topPackLink" onclick="appActions.openExportStudio()" title="Studio Livrables Exécutifs (.pptx / .xlsx / PDF)" class="tap-target inline-flex items-center gap-1.5 px-2.5 md:px-3.5 h-9 rounded-lg text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap" style="background:var(--primary);color:var(--primary-foreground);" aria-label="Ouvrir Studio Pack Conseil">
               <span id="icoPackTop" class="shrink-0"></span>
-              <span>Pack Conseil</span>
+              <span class="hidden md:inline">Pack Conseil</span>
             </button>
           </div>
         </div>
       </header>
 
-      <!-- Barre contextuelle mobile compacte (États & Ratios uniquement) -->
+      <!-- Barre contextuelle mobile/tablette compacte -->
       <div id="mobileContextBar" class="lg:hidden px-3 py-2 border-b border-[var(--card-border)] bg-[var(--card)] hidden"></div>
 
       <!-- Canvas principal -->
-      <main id="mainCanvas" class="flex-1 w-full max-w-[1480px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 md:pb-10 space-y-5 min-w-0">
+      <main id="mainCanvas" class="flex-1 w-full max-w-[1480px] mx-auto px-3 sm:px-5 lg:px-6 py-4 sm:py-5 pb-24 lg:pb-10 space-y-5 min-w-0">
         <div class="surface-elevated rounded-2xl p-8 text-center text-xs" style="color:var(--muted-foreground);">Chargement du moteur CGNC v2 Menara Préfa Global…</div>
       </main>
     </div>
   </div>
 
-  <!-- ==================== BOTTOM TAB BAR MOBILE (< 768px) ==================== -->
-  <nav id="mobileBottomNav" class="hidden md:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--card-border)] bg-[var(--card)] flex items-stretch justify-around px-1" style="padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 16px rgba(0,0,0,0.08);" aria-label="Navigation mobile DAF"></nav>
+  <!-- ==================== BOTTOM TAB BAR MOBILE & TABLETTE (< 1024px) ==================== -->
+  <nav id="mobileBottomNav" class="hidden lg:hidden fixed bottom-0 left-0 right-0 z-30 border-t border-[var(--card-border)] bg-[var(--card)] flex items-stretch justify-around px-1" style="padding-bottom: env(safe-area-inset-bottom); box-shadow: 0 -4px 16px rgba(0,0,0,0.08);" aria-label="Navigation mobile et tablette DAF"></nav>
 
   <!-- ==================== TIROIR ATELIER PILOTES LIVE ==================== -->
   <div id="pilotesBackdrop" class="fixed inset-0 z-40 hidden" style="background: rgba(0,0,0,0.44);" onclick="appActions.togglePilotesPane(false)"></div>
@@ -180,13 +180,13 @@
     <div id="pilotesImpactSlot" class="px-4 py-2.5 border-t border-[var(--card-border)] bg-[var(--card)] text-xs"></div>
     <div class="px-4 py-2.5 border-t border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between gap-2 text-xs">
       <span class="truncate" style="color:var(--muted-foreground);">Scén. : <strong id="paneScenLbl" style="color:var(--foreground);">Central</strong></span>
-      <button onclick="appActions.resetScenario()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold shrink-0">Réinitialiser</button>
+      <button onclick="appActions.confirmResetScenario()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold shrink-0">Réinitialiser</button>
     </div>
   </aside>
 
   <!-- ==================== TIROIR TRAÇABILITÉ CGNC ==================== -->
   <div id="auditDrawer" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.closeAudit()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-md bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="auditTitle">
       <div class="p-4 border-b border-[var(--card-border)] flex items-start justify-between gap-2 bg-[var(--card-subtle)]">
         <div class="min-w-0">
           <div class="text-xs font-mono font-bold uppercase" style="color:var(--primary);">Traçabilité CGNC v2</div>
@@ -200,7 +200,7 @@
 
   <!-- ==================== TIROIR INTERPRÉTATION DAF D'UN RATIO ==================== -->
   <div id="ratioDetailDrawer" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.46);" onclick="appActions.closeRatioDetail()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Interprétation DAF du ratio">
       <div id="ratioDetailHeader" class="p-5 border-b border-[var(--card-border)] flex items-start justify-between gap-3 bg-[var(--card-subtle)]"></div>
       <div id="ratioDetailBody" class="flex-1 overflow-y-auto p-5 space-y-3.5 text-xs"></div>
       <div id="ratioDetailFooter" class="p-4 border-t border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2 text-xs"></div>
@@ -221,7 +221,7 @@
 
   <!-- ==================== TIROIR COPILOT DAF COMPLET ==================== -->
   <div id="copilotBackdrop" class="fixed inset-0 z-50 hidden" style="background: rgba(0,0,0,0.45);" onclick="appActions.closeCopilot()">
-    <div class="absolute right-0 top-0 bottom-0 w-full max-w-full sm:max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col overflow-x-hidden drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+    <div class="absolute right-0 top-0 bottom-0 w-full max-w-full sm:max-w-xl bg-[var(--card)] border-l border-[var(--card-border)] flex flex-col overflow-x-hidden drawer-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-label="Copilot IA DAF">
       <div id="copilotHeaderSlot" class="min-w-0"></div>
       <div id="copilotSettingsSlot" class="min-w-0 max-h-[60vh] overflow-y-auto overflow-x-hidden"></div>
       <div id="copilotThreadsSlot" class="min-w-0"></div>
@@ -236,7 +236,7 @@
 
   <!-- ==================== MODALE GÉNÉRIQUE (RBAC / Version / Flux / Tâche / Mapping) ==================== -->
   <div id="modalBackdrop" class="fixed inset-0 z-50 hidden flex items-center justify-center p-4" style="background: rgba(0,0,0,0.5);" onclick="appActions.closeModal()">
-    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden pop-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()">
+    <div class="w-full max-w-md rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden pop-enter" style="box-shadow:var(--shadow-pop);" onclick="event.stopPropagation()" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
       <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex items-center justify-between">
         <h2 id="modalTitle" class="text-sm font-bold">Action</h2>
         <button id="btnCloseModal" onclick="appActions.closeModal()" class="w-7 h-7 rounded-md border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" aria-label="Fermer"></button>
@@ -248,8 +248,8 @@
   <!-- ==================== TOOLTIP FLOTTANT GRAPHIQUES ==================== -->
   <div id="chartTooltip" style="opacity:0;display:none;"></div>
 
-  <div id="toastArea" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
+  <div id="toastArea" aria-live="polite" aria-atomic="true" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
 
-  <script type="module" src="/app.js?v=15"></script>
+  <script type="module" src="/app.js?v=16"></script>
 </body>
 </html>

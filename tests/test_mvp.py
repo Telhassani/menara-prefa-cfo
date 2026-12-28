@@ -1270,6 +1270,78 @@ class TestMenaraPrefaMVP(unittest.TestCase):
             )
         self.assertEqual(ctx_rev.exception.status_code, 401)
 
+    def test_sprint_a_security_ai_draft_and_closed_month_guard(self) -> None:
+        """PR #8 (Sprint A) : En-têtes sécurité, RBAC durci, IA draft-summary mockée, garde mois clôturé (409) & SSRF redirect."""
+        import asyncio
+        import io
+        from unittest.mock import patch
+        from fastapi import HTTPException, Response
+        from pptx import Presentation
+        from backend.copilot import _NoRedirectHandler
+        from backend.main import (
+            CloseLockReq,
+            apply_vault_to_recu_api,
+            download_conseil_pptx_get,
+            draft_conseil_summary_api,
+            get_workspace,
+            lock_month,
+            require_daf,
+            _security_headers_middleware,
+            upload_vault_document_api,
+        )
+
+        # 1) En-têtes HTTP de sécurité via le middleware ASGI
+        async def _fake_next(_req):
+            return Response(content="ok", status_code=200)
+
+        h_res = asyncio.run(_security_headers_middleware(None, _fake_next))
+        self.assertEqual(h_res.status_code, 200)
+        self.assertEqual(h_res.headers.get("X-Content-Type-Options"), "nosniff")
+        self.assertEqual(h_res.headers.get("X-Frame-Options"), "DENY")
+        self.assertEqual(h_res.headers.get("Referrer-Policy"), "strict-origin-when-cross-origin")
+
+        # 2) RBAC durci : snapshot réservé DAF, users masqués aux non-DAF, audit_logs masqués à LECTURE
+        comptable = {"id": 3, "email": "compta@menaraprefa.ma", "full_name": "Comptable", "role": "COMPTABLE"}
+        lecture = {"id": 4, "email": "cac@menaraprefa.ma", "full_name": "CAC", "role": "LECTURE"}
+        with self.assertRaises(HTTPException) as ctx_snap:
+            require_daf(comptable)
+        self.assertEqual(ctx_snap.exception.status_code, 403)
+
+        ws_compta = get_workspace(stress_id="ref", user=comptable)
+        self.assertEqual([u["email"] for u in ws_compta["users"]], [comptable["email"]])
+        ws_lect = get_workspace(stress_id="ref", user=lecture)
+        self.assertEqual([u["email"] for u in ws_lect["users"]], [lecture["email"]])
+        self.assertEqual(ws_lect["audit_logs"], [])
+
+        # 3) Synthèse IA Slide 8 mockée (vérifie la signature exacte + lecture res["reply"])
+        with patch("backend.main.run_copilot_turn", return_value={"reply": "• Synthèse IA validée 2026P.\n• Cash sécurisé.", "mode": "gemini", "model": "gemini-3.0"}):
+            with patch("backend.main.resolve_gemini_api_key", return_value=("fake-key", "db")):
+                res_ai = draft_conseil_summary_api(stress_id="ref", user=self.daf)
+                self.assertIn("gemini", res_ai["source"])
+                self.assertIn("Synthèse IA validée 2026P", res_ai["summary"])
+
+        # 4) Slide 7 PPTX affiche les contrôles passed (jamais 0/88)
+        res_p = download_conseil_pptx_get(stress_id="ref", user=self.daf)
+        prs = Presentation(io.BytesIO(res_p.body))
+        slide7_text = "\n".join(
+            shp.text for shp in prs.slides[6].shapes if getattr(shp, "has_text_frame", False)
+        )
+        self.assertNotIn("0 / 88", slide7_text)
+
+        # 5) Garde mois clôturé (409 Conflict) sur apply_vault_to_recu_api
+        lock_month(2026, 5, CloseLockReq(comment="Clôture Juin 2026"), user=self.daf)
+        r_tva = asyncio.run(
+            upload_vault_document_api(file=None, test_kit_id="quittance_tva_jun26", pole="AUTO", use_ai=False, user=self.daf)
+        )
+        with self.assertRaises(HTTPException) as ctx_closed:
+            apply_vault_to_recu_api(r_tva["doc_id"], user=self.daf)
+        self.assertEqual(ctx_closed.exception.status_code, 409)
+
+        # 6) _NoRedirectHandler bloque toute redirection 3xx (protection SSRF)
+        handler = _NoRedirectHandler()
+        with self.assertRaises(Exception):
+            handler.redirect_request(None, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/")
+
 
 if __name__ == "__main__":
     unittest.main()

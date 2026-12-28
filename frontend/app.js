@@ -1,13 +1,13 @@
-import { api } from './api.js?v=15';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=15';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=15';
+import { api } from './api.js?v=16';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=16';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=16';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=15';
+} from './copilot.js?v=16';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -154,7 +154,16 @@ function fmtSignedPct(v, dec = 1) {
   if (Math.abs(Number(v)) < 0.05) return `0,${'0'.repeat(dec)} %`;
   return `${v > 0 ? '+' : MINUS}${Math.abs(Number(v)).toFixed(dec).replace('.', ',')} %`;
 }
-function escAttr(s) { return String(s || '').replace(/'/g, "\\'").replace(/"/g, '&quot;'); }
+function escAttr(s) {
+  return String(s || '')
+    .replace(/\\/g, '\\\\')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, "\\'")
+    .replace(/\r?\n/g, ' ');
+}
 function openLoi69Count() { return (ui.ws?.week_schedule || []).filter(w => w.is_loi69 && !w.is_paid).length; }
 function isReadOnly() { return ui.ws?.user?.role === 'LECTURE'; }
 function isDaf() { return ui.ws?.user?.role === 'DAF'; }
@@ -176,7 +185,13 @@ function showToast(msg, isErr = false) {
   const el = document.createElement('div');
   el.className = `toast-enter pointer-events-auto px-3.5 py-2.5 rounded-xl border bg-[var(--card)] text-xs font-medium flex items-center gap-2 ${isErr ? 'border-[var(--error)] text-[var(--error)]' : 'border-[var(--border)] text-[var(--foreground)]'}`;
   el.style.boxShadow = 'var(--shadow-pop)';
-  el.innerHTML = `<span class="w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${isErr ? 'tint-error' : 'tint-success'}">${isErr ? '!' : ICONS.check}</span><span>${msg}</span>`;
+  const ico = document.createElement('span');
+  ico.className = `w-5 h-5 rounded-full inline-flex items-center justify-center shrink-0 ${isErr ? 'tint-error' : 'tint-success'}`;
+  if (isErr) ico.textContent = '!';
+  else ico.innerHTML = ICONS.check;
+  const txt = document.createElement('span');
+  txt.textContent = String(msg ?? '');
+  el.append(ico, txt);
   document.getElementById('toastArea').appendChild(el);
   setTimeout(() => el.remove(), 2800);
 }
@@ -263,7 +278,7 @@ function renderNav() {
     mobNav.innerHTML = PILLARS.map(p => {
       const act = !ui.fullPilotes && ui.activePillar === p.id;
       return `<button onclick="appActions.navigate('${p.id}')" ${act ? 'aria-current="page"' : ''} class="relative flex-1 py-2 min-h-[54px] flex flex-col items-center justify-center gap-1 text-xs font-semibold transition-colors" style="color:${act ? 'var(--primary)' : 'var(--subtle-foreground)'};">
-        <span class="relative">${ICONS[p.icon]}${p.badge && n69 > 0 ? `<span class="absolute -top-1.5 -right-2.5 px-1 rounded-full text-[10px] font-mono font-bold leading-tight" style="background:var(--error);color:#fff;">${n69}</span>` : ''}</span>
+        <span class="relative">${ICONS[p.icon]}${p.badge && n69 > 0 ? `<span class="absolute -top-1.5 -right-2.5 px-1 rounded-full text-[10px] font-mono font-bold leading-tight" style="background:var(--error);color:var(--error-foreground);">${n69}</span>` : ''}</span>
         <span class="leading-none">${p.mob}</span>
       </button>`;
     }).join('');
@@ -475,10 +490,10 @@ function renderFullPilotes() {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h1 class="text-[22px] font-bold tracking-tight">Atelier Pilotes &amp; Hypothèses (Pleine page)</h1>
-        <p class="text-xs mt-0.5" style="color:var(--muted-foreground);">Persisté SQLite · Scénario : <strong style="color:var(--foreground);">${ui.ws.active_scenario.name}</strong> · CA 2026P : ${fmtMoney(ui.ws.model['2026'].totals.ca, true)}</p>
+        <p class="text-xs mt-0.5" style="color:var(--muted-foreground);">Persisté SQLite · Scénario : <strong style="color:var(--foreground);">${escHtml(ui.ws.active_scenario.name)}</strong> · CA 2026P : ${fmtMoney(ui.ws.model['2026'].totals.ca, true)}</p>
       </div>
       <div class="flex gap-2">
-        <button onclick="appActions.resetScenario()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-xs font-semibold">Reset Central</button>
+        <button onclick="appActions.confirmResetScenario()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-xs font-semibold">Reset Central</button>
         <button onclick="appActions.closeFullPilotes()" class="px-3.5 h-9 rounded-lg text-xs font-semibold" style="background:var(--primary);color:var(--primary-foreground);">← Retour au cockpit</button>
       </div>
     </div>
@@ -646,7 +661,7 @@ function renderJour() {
           <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Date</th><th class="py-2.5 px-3 text-left">Tiers / Organisme</th><th class="py-2.5 px-3 text-left">Nature</th><th class="py-2.5 px-2 text-center">Banque</th><th class="py-2.5 px-3 text-right">Montant (${ui.unit})</th><th class="py-2.5 px-4 text-right">Pointage</th></tr></thead>
           <tbody>
             ${filteredSched.map(w => `
-              <tr class="${w.is_paid ? 'opacity-55' : 'hover:bg-[var(--card-subtle)]'}">
+              <tr class="${w.is_paid ? 'opacity-60' : 'hover:bg-[var(--card-subtle)]'}">
                 <td class="py-2.5 px-4 font-mono whitespace-nowrap">${w.due_date}</td>
                 <td class="py-2.5 px-3 font-semibold">${w.tiers} ${w.is_loi69 && !w.is_paid ? `<span class="ml-1 px-1.5 py-0.5 rounded-full border tint-error font-mono text-[11px]">${w.anciennete}</span>` : ''}</td>
                 <td class="py-2.5 px-3" style="color:var(--muted-foreground);">${w.nature}</td>
@@ -939,7 +954,7 @@ function renderEtats() {
     <div class="flex flex-wrap items-end justify-between gap-2">
       <div>
         <h1 class="text-[22px] font-bold tracking-tight leading-tight">États de Synthèse &amp; Ratios</h1>
-        <p class="text-xs mt-1" style="color:var(--muted-foreground);">Menara Préfa Global · Scénario <strong style="color:var(--foreground);">${ui.ws.active_scenario.name}</strong> · Cliquez une carte ou un ratio pour son interprétation DAF</p>
+        <p class="text-xs mt-1" style="color:var(--muted-foreground);">Menara Préfa Global · Scénario <strong style="color:var(--foreground);">${escHtml(ui.ws.active_scenario.name)}</strong> · Cliquez une carte ou un ratio pour son interprétation DAF</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         ${aiBtn('Analyser avec IA', `Analyse les résultats et ratios ${y} (${ui.ws.active_scenario.name}) : points forts, zones de vigilance et 3 recommandations DAF.`, 'etats', `États & Ratios ${y}`)}
@@ -1022,7 +1037,7 @@ function renderClotureMensuelle() {
               ? (isDaf
                   ? `<button onclick="appActions.unlockSelectedMonth()" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border tint-warning font-semibold">${ICONS.unlock} Rouvrir ${MONTHS_FR[selIdx]} 2026 (DAF)</button>`
                   : `<span style="color:var(--muted-foreground);">Seul le rôle <strong>DAF</strong> peut rouvrir un mois clôturé.</span>`)
-              : `<button ${ro ? 'disabled' : ''} onclick="appActions.lockSelectedMonth()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.lock} Clôturer &amp; geler ${MONTHS_FR[selIdx]} 2026</button>`}
+              : `<button ${ro ? 'disabled' : ''} onclick="appActions.lockSelectedMonth()" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg font-semibold hover:opacity-90 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.lock} Clôturer &amp; geler ${MONTHS_FR[selIdx]} 2026</button>`}
           </div>
         </div>
       </div>
@@ -1492,7 +1507,7 @@ function renderImportWizard() {
           <select aria-label="Exercice fiscal" onchange="appActions.setImportYear(this.value)" class="h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--card)] text-xs font-semibold">
             ${['2024', '2025', '2026'].map(y => `<option value="${y}" ${ui.importYear === y ? 'selected' : ''}>Exercice ${y}</option>`).join('')}
           </select>
-          <label class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-92 ${ro ? 'opacity-50 pointer-events-none' : ''}" style="background:var(--primary);color:var(--primary-foreground);">
+          <label class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg text-xs font-semibold cursor-pointer hover:opacity-90 ${ro ? 'opacity-50 pointer-events-none' : ''}" style="background:var(--primary);color:var(--primary-foreground);">
             ${ICONS.upload.replace('w-5 h-5', 'w-3.5 h-3.5')} Choisir CSV / XLSX / PDF
             <input type="file" accept=".csv,.xlsx,.pdf" class="hidden" ${ro ? 'disabled' : ''} onchange="appActions.previewUploadedFile(this)" />
           </label>
@@ -1521,7 +1536,7 @@ function renderImportWizard() {
                 <p class="leading-relaxed" style="color:var(--muted-foreground);">${escHtml(item.description)}</p>
               </div>
               <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--card-border)]">
-                <button ${ro ? 'disabled' : ''} onclick="appActions.previewTestKit('${item.id}')" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">Tester dans l'assistant ${ICONS.arrowRight}</button>
+                <button ${ro ? 'disabled' : ''} onclick="appActions.previewTestKit('${item.id}')" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold hover:opacity-90 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">Tester dans l'assistant ${ICONS.arrowRight}</button>
                 <a href="/api/import/test-kit/${encodeURIComponent(item.id)}/download" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] text-xs font-semibold">${ICONS.down} Télécharger</a>
               </div>
             </div>`;
@@ -1645,7 +1660,7 @@ function renderImportWizard() {
 
         <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--card-border)]">
           <button onclick="appActions.resetImportWizard()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--border)] font-semibold">Annuler</button>
-          <button id="btnCommitImport" ${canCommit ? '' : 'disabled'} onclick="appActions.commitStagedImport()" class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg font-semibold hover:opacity-92 disabled:opacity-45" style="background:var(--primary);color:var(--primary-foreground);">
+          <button id="btnCommitImport" ${canCommit ? '' : 'disabled'} onclick="appActions.commitStagedImport()" class="inline-flex items-center gap-1.5 px-4 h-9 rounded-lg font-semibold hover:opacity-90 disabled:opacity-45" style="background:var(--primary);color:var(--primary-foreground);">
             ${ICONS.check} <span>Valider &amp; Importer (snapshot auto)</span>
           </button>
         </div>
@@ -1715,7 +1730,7 @@ function renderBackupsTab() {
         <p style="color:var(--muted-foreground);">Copies cohérentes WAL-safe · Mode éco VPS : <strong>${maxSnaps} seul fallback</strong> conservé sur disque (l'ancien est purgé automatiquement).</p>
       </div>
       <div class="flex flex-wrap items-center gap-2">
-        <button ${ro ? 'disabled' : ''} onclick="appActions.openCreateSnapshotModal()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold hover:opacity-92 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.save} Créer un snapshot</button>
+        <button ${ro ? 'disabled' : ''} onclick="appActions.openCreateSnapshotModal()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold hover:opacity-90 disabled:opacity-50" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.save} Créer un snapshot</button>
         ${isDaf ? `<a href="/api/backups/download" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] hover:border-[var(--primary)] font-semibold">${ICONS.down} Télécharger la base (.db)</a>` : ''}
         ${isDaf ? `<button onclick="appActions.openResetDemoModal()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg border tint-warning font-semibold">${ICONS.refresh} Réinitialiser état démo</button>` : ''}
       </div>
@@ -1996,7 +2011,7 @@ function renderMain() {
   const pwBanner = ui.ws.user?.must_change_password
     ? `<div class="p-3.5 rounded-xl border tint-warning flex flex-wrap items-center justify-between gap-2 text-xs">
          <div class="flex items-center gap-2 font-medium">${ICONS.lock}<span><strong>Sécurité :</strong> vous utilisez un mot de passe temporaire. Veuillez le personnaliser dès maintenant.</span></div>
-         <button onclick="appActions.openRoleModal()" class="px-3 h-8 rounded-lg font-semibold whitespace-nowrap" style="background:var(--warning);color:#fff;">Changer le mot de passe</button>
+         <button onclick="appActions.openRoleModal()" class="px-3 h-8 rounded-lg font-semibold whitespace-nowrap" style="background:var(--warning);color:var(--warning-foreground);">Changer le mot de passe</button>
        </div>`
     : '';
   const html = ui.fullPilotes
@@ -2017,14 +2032,28 @@ function renderAll() {
   if (ui.pilotesOpen) renderPilotesPane();
 }
 
+let wsReqSeq = 0;
+
+function stopCopilotPullTimer() {
+  if (ui.copilotPullTimer) {
+    window.clearTimeout(ui.copilotPullTimer);
+    ui.copilotPullTimer = null;
+  }
+}
+
 async function applyWorkspace(promise, toastMsg = '') {
+  const seq = ++wsReqSeq;
   try {
-    ui.ws = await promise;
+    const data = await promise;
+    if (seq !== wsReqSeq) return false;
+    ui.ws = data;
     renderAll();
     if (toastMsg) showToast(toastMsg);
     return true;
   } catch (err) {
+    if (seq !== wsReqSeq) return false;
     if (err.status === 401) {
+      stopCopilotPullTimer();
       api.setToken('');
       ui.ws = null;
       showLoginScreen();
@@ -2048,7 +2077,7 @@ window.appActions = {
   handleAlertAction(type, target) {
     ui.fullPilotes = false;
     if (type === 'poste') { ui.posteActive = target; ui.activePillar = 'postes'; renderAll(); }
-    else if (type === 'pillar') { ui.activePillar = target; if (target === 'treso') ui.tresoTab = 'stress'; renderAll(); }
+    else if (type === 'pillar') { ui.activePillar = target; if (target === 'treso') ui.tresoTab = 'plan13s'; renderAll(); }
     else if (type === 'ratio') { ui.activePillar = 'etats'; ui.etatsTab = 'ratios'; ui.ratioViewMode = 'categories'; renderAll(); this.openRatioDetail(target); }
     else if (type === 'cloture') { ui.activePillar = 'etats'; ui.etatsTab = 'cloture'; renderAll(); }
   },
@@ -2135,6 +2164,14 @@ window.appActions = {
 
   // Mutations persistées API
   activateScenario(slug) { applyWorkspace(api.activateScenario(slug, ui.stressId), `Scénario activé : ${slug}`); },
+  confirmResetScenario() {
+    this.openModal('Réinitialiser les pilotes (Central)', `
+      <p style="color:var(--muted-foreground);">Les hypothèses du scénario actif <strong>${escHtml(ui.ws.active_scenario.name)}</strong> seront remises aux valeurs de référence Menara Préfa Central.</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Annuler</button>
+        <button onclick="appActions.closeModal();appActions.resetScenario()" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:var(--warning-foreground);">Confirmer la réinitialisation</button>
+      </div>`);
+  },
   resetScenario() { applyWorkspace(api.resetScenario(ui.stressId), 'Pilotes réinitialisés (Central)'); },
   updatePilot(key, raw) {
     const val = key === 'tvaRegime' ? raw : parseNumInput(raw);
@@ -2305,7 +2342,7 @@ window.appActions = {
       <p class="text-[11px] p-2.5 rounded-lg border tint-primary">Votre session active, votre mot de passe et l'historique des snapshots seront conservés.</p>
       <div class="flex justify-end gap-2 pt-1">
         <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
-        <button onclick="appActions.executeRestoreSnapshot(${id})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:#fff;">Confirmer la restauration</button>
+        <button onclick="appActions.executeRestoreSnapshot(${id})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:var(--warning-foreground);">Confirmer la restauration</button>
       </div>`);
   },
   async executeRestoreSnapshot(id) {
@@ -2318,7 +2355,7 @@ window.appActions = {
       <p class="text-[11px] p-2.5 rounded-lg border tint-success">Les comptes utilisateurs, mots de passe, sessions et sauvegardes sont <strong>conservés</strong>.</p>
       <div class="flex justify-end gap-2 pt-1">
         <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
-        <button onclick="appActions.executeResetDemo()" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:#fff;">Réinitialiser (snapshot auto)</button>
+        <button onclick="appActions.executeResetDemo()" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--warning);color:var(--warning-foreground);">Réinitialiser (snapshot auto)</button>
       </div>`);
   },
   async executeResetDemo() {
@@ -2342,16 +2379,18 @@ window.appActions = {
     const q = (document.getElementById('cmdkInput')?.value || '').trim().toLowerCase();
     const navMatches = PILLARS.filter(p => !q || p.lbl.toLowerCase().includes(q));
     const ratioMatches = ALL_RATIO_KEYS.filter(k => !q || RATIO_META[k].label.toLowerCase().includes(q)).slice(0, q ? 6 : 4);
+    const showPack = !q || 'pack conseil pptx xlsx pdf export livrables'.includes(q) || q.includes('pack') || q.includes('export') || q.includes('pptx') || q.includes('xlsx');
     document.getElementById('cmdkBody').innerHTML = `
-      <div class="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Navigation</div>
+      <div class="px-2.5 pt-2 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Navigation &amp; Livrables</div>
       ${navMatches.map(p => `<button onclick="appActions.navigate('${p.id}');appActions.closeCmdK()" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs font-medium"><span style="color:var(--muted-foreground);">${ICONS[p.icon]}</span><span>${p.lbl}</span></button>`).join('')}
+      ${showPack ? `<button onclick="appActions.closeCmdK();appActions.openExportStudio()" class="w-full flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs font-medium"><span class="inline-flex items-center gap-2.5"><span style="color:var(--primary);">${ICONS.fileText}</span><span>Studio Pack Conseil (.pptx / .xlsx / PDF)</span></span><span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">Livrables</span></button>` : ''}
       <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide" style="color:var(--subtle-foreground);">Ratios CGNC</div>
       ${ratioMatches.map(k => `<button onclick="appActions.openRatioDetail('${k}');appActions.closeCmdK()" class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-lg hover:bg-[var(--card-subtle)] text-left text-xs"><span class="font-medium">${RATIO_META[k].label}</span><span class="font-mono" style="color:var(--subtle-foreground);">Cible ${RATIO_META[k].target}</span></button>`).join('')}
       ${isDaf() ? `
       <div class="px-2.5 pt-3 pb-1 text-[11px] font-bold uppercase tracking-wide flex items-center justify-between gap-2" style="color:var(--primary);">
-        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot IA DAF (Gemini 3.8)</span>
+        <span class="inline-flex items-center gap-1.5">${ICONS.sparkle} Copilot IA DAF (Gemini / Local)</span>
         <span class="inline-flex items-center gap-2.5 shrink-0">
-          <button onclick="appActions.closeCmdK();appActions.openCopilotSettings()" class="font-semibold normal-case hover:underline" style="color:var(--primary);">⚙ Réglages Gemini</button>
+          <button onclick="appActions.closeCmdK();appActions.openCopilotSettings()" class="font-semibold normal-case hover:underline" style="color:var(--primary);">⚙ Réglages IA</button>
           <button onclick="appActions.closeCmdK();appActions.openCopilot()" class="font-medium normal-case hover:underline" style="color:var(--muted-foreground);">Ouvrir →</button>
         </span>
       </div>
@@ -2371,10 +2410,10 @@ window.appActions = {
   inspectCell(ref, label, valStr, formula, pilotTab = 'cgnc') {
     document.getElementById('auditTitle').textContent = `${ref} — ${label}`;
     document.getElementById('auditBody').innerHTML = `
-      <div class="p-3.5 rounded-xl surface-subtle space-y-1"><div class="text-xs font-semibold uppercase" style="color:var(--subtle-foreground);">Valeur calculée (${ui.unit})</div><div class="text-2xl font-mono font-bold tabular" style="color:var(--primary);">${valStr}</div></div>
-      <div class="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-1.5"><div class="text-xs font-semibold uppercase" style="color:var(--subtle-foreground);">Formule &amp; Règle CGNC v2</div><div class="font-mono leading-relaxed">${formula}</div></div>
-      <div class="p-3.5 rounded-xl border tint-success space-y-1"><div class="font-semibold">Statut d'audit : CONTRÔLÉ (${ui.ws.controls.passed}/${ui.ws.controls.total})</div><div>Scénario : <strong>${ui.ws.active_scenario.name}</strong> · Menara Préfa Global</div></div>
-      <button onclick="appActions.closeAudit(); appActions.openPilotesTab('${pilotTab}')" class="w-full py-2.5 px-3 rounded-lg font-semibold hover:opacity-92 flex items-center justify-center gap-2" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.sliders}<span>Modifier le pilote associé</span>${ICONS.arrowRight}</button>`;
+      <div class="p-3.5 rounded-xl surface-subtle space-y-1"><div class="text-xs font-semibold uppercase" style="color:var(--subtle-foreground);">Valeur calculée (${ui.unit})</div><div class="text-2xl font-mono font-bold tabular" style="color:var(--primary);">${escHtml(valStr)}</div></div>
+      <div class="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card)] space-y-1.5"><div class="text-xs font-semibold uppercase" style="color:var(--subtle-foreground);">Formule &amp; Règle CGNC v2</div><div class="font-mono leading-relaxed">${escHtml(formula)}</div></div>
+      <div class="p-3.5 rounded-xl border tint-success space-y-1"><div class="font-semibold">Statut d'audit : CONTRÔLÉ (${ui.ws.controls.passed}/${ui.ws.controls.total})</div><div>Scénario : <strong>${escHtml(ui.ws.active_scenario.name)}</strong> · Menara Préfa Global</div></div>
+      <button onclick="appActions.closeAudit(); appActions.openPilotesTab('${pilotTab}')" class="w-full py-2.5 px-3 rounded-lg font-semibold hover:opacity-90 flex items-center justify-center gap-2" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.sliders}<span>Modifier le pilote associé</span>${ICONS.arrowRight}</button>`;
     document.getElementById('auditDrawer').classList.remove('hidden');
   },
   closeAudit() { document.getElementById('auditDrawer').classList.add('hidden'); },
@@ -2425,7 +2464,10 @@ window.appActions = {
     } catch (_) {}
     this.askCop(prompt);
   },
-  closeCopilot() { document.getElementById('copilotBackdrop').classList.add('hidden'); },
+  closeCopilot() {
+    stopCopilotPullTimer();
+    document.getElementById('copilotBackdrop').classList.add('hidden');
+  },
   toggleCopilotSettings() {
     ui.copilotSettingsOpen = !ui.copilotSettingsOpen;
     if (ui.copilotSettingsOpen && !ui.copilotSettingsTab) {
@@ -3077,6 +3119,14 @@ window.appActions = {
     } catch (err) { showToast(err.message, true); }
   },
   deleteBankStatement(statementId) {
+    this.openModal('Supprimer le relevé bancaire ?', `
+      <p style="color:var(--muted-foreground);">Le relevé #${Number(statementId)} et ses mouvements non rapprochés seront définitivement supprimés.</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Annuler</button>
+        <button onclick="appActions.closeModal();appActions.executeDeleteBankStatement(${Number(statementId)})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--error);color:var(--error-foreground);">Supprimer</button>
+      </div>`);
+  },
+  executeDeleteBankStatement(statementId) {
     applyWorkspace(api.deleteBankStatement(statementId, ui.stressId), 'Relevé bancaire supprimé');
   },
   openExportStudio() {
@@ -3193,6 +3243,14 @@ window.appActions = {
     } catch (err) { showToast(err.message, true); }
   },
   deleteVaultDoc(docId) {
+    this.openModal('Supprimer le document du coffre ?', `
+      <p style="color:var(--muted-foreground);">Le fichier PDF/justificatif #${Number(docId)} sera supprimé définitivement du coffre documentaire.</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Annuler</button>
+        <button onclick="appActions.closeModal();appActions.executeDeleteVaultDoc(${Number(docId)})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--error);color:var(--error-foreground);">Supprimer</button>
+      </div>`);
+  },
+  executeDeleteVaultDoc(docId) {
     applyWorkspace(api.deleteVaultDoc(docId, ui.stressId), 'Document supprimé du coffre');
   },
   openErpTab() {
@@ -3224,6 +3282,14 @@ window.appActions = {
     }
   },
   revokeErpKey(keyId) {
+    this.openModal('Révoquer la clé API ERP ?', `
+      <p style="color:var(--muted-foreground);">Les synchronisations automatiques utilisant la clé #${Number(keyId)} seront immédiatement rejetées (HTTP 401).</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Annuler</button>
+        <button onclick="appActions.closeModal();appActions.executeRevokeErpKey(${Number(keyId)})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--error);color:var(--error-foreground);">Révoquer la clé</button>
+      </div>`);
+  },
+  executeRevokeErpKey(keyId) {
     ui.erpLastCreatedKey = null;
     applyWorkspace(api.revokeErpKey(keyId, ui.stressId), 'Clé API ERP révoquée');
   },

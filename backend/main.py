@@ -105,7 +105,18 @@ FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 STAGING_DIR = UPLOADS_DIR / "_staging"
 SESSION_COOKIE = "menara_session"
 
-app = FastAPI(title="Menara Préfa Global — Cockpit Exécutif DAF (CGNC v2)", version="2.1.0")
+app = FastAPI(title="Menara Préfa Global — Cockpit Exécutif DAF (CGNC v2)", version="2.9.0")
+
+_LOGIN_FAILURES: dict[str, list[float]] = {}
+
+
+@app.middleware("http")
+async def _security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return response
 
 
 @app.on_event("startup")
@@ -126,11 +137,19 @@ def _extract_token(request: Request, x_auth_token: str | None) -> str | None:
     return None
 
 
-def _set_session_cookie(response: Response, token: str) -> None:
+def _is_https_request(request: Request | None) -> bool:
+    if request is None:
+        return False
+    proto = (request.headers.get("x-forwarded-proto") or "").split(",")[0].strip().lower()
+    return proto == "https" or request.url.scheme == "https"
+
+
+def _set_session_cookie(response: Response, token: str, request: Request | None = None) -> None:
     response.set_cookie(
         key=SESSION_COOKIE,
         value=token,
         httponly=True,
+        secure=_is_https_request(request),
         samesite="lax",
         path="/",
         max_age=604800,
@@ -430,11 +449,21 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
     mappings = [dict(r) for r in conn.execute("SELECT * FROM account_mappings ORDER BY id ASC").fetchall()]
     documents = [dict(r) for r in conn.execute("SELECT * FROM documents ORDER BY id DESC").fetchall()]
     tb_count = int(conn.execute("SELECT COUNT(*) FROM trial_balance_lines").fetchone()[0])
-    audit_logs = [dict(r) for r in conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 40").fetchall()]
-    users_list = [
-        {**dict(r), "must_change_password": bool(r["must_change_password"])}
-        for r in conn.execute("SELECT id, email, full_name, role, must_change_password FROM users ORDER BY id ASC").fetchall()
-    ]
+    is_daf_user = user.get("role") == "DAF"
+    is_readonly = user.get("role") == "LECTURE"
+    audit_logs = (
+        []
+        if is_readonly
+        else [dict(r) for r in conn.execute("SELECT * FROM audit_logs ORDER BY id DESC LIMIT 40").fetchall()]
+    )
+    users_list = (
+        [
+            {**dict(r), "must_change_password": bool(r["must_change_password"])}
+            for r in conn.execute("SELECT id, email, full_name, role, must_change_password FROM users ORDER BY id ASC").fetchall()
+        ]
+        if is_daf_user
+        else [{k: user[k] for k in ("id", "email", "full_name", "role") if k in user}]
+    )
     snapshots = list_db_snapshots(conn)
 
     model = compute_60m(active_sc["pilotes"], frozen_months=frozen_map)
@@ -555,15 +584,28 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "2.1.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "2.9.0"}
 
 
 @app.post("/api/auth/login")
-def login(req: LoginReq, response: Response) -> dict[str, Any]:
+def login(req: LoginReq, response: Response, request: Request = None) -> dict[str, Any]:  # type: ignore[assignment]
+    import time as _t
+
+    email_key = (req.email or "").strip().lower()
+    ip = request.client.host if (request and request.client) else "local"
+    rl_key = f"{ip}:{email_key}"
+    now_ts = _t.time()
+    recent = [ts for ts in _LOGIN_FAILURES.get(rl_key, []) if now_ts - ts < 300.0]
+    if len(recent) >= 20:
+        raise HTTPException(status_code=429, detail="Trop de tentatives de connexion. Réessayez dans 5 minutes.")
+
     with get_conn() as conn:
-        row = conn.execute("SELECT * FROM users WHERE lower(email) = lower(?)", (req.email.strip(),)).fetchone()
+        row = conn.execute("SELECT * FROM users WHERE lower(email) = lower(?)", (email_key,)).fetchone()
         if not row or not verify_password(req.password, row["password_hash"]):
+            recent.append(now_ts)
+            _LOGIN_FAILURES[rl_key] = recent
             raise HTTPException(status_code=401, detail="E-mail ou mot de passe incorrect.")
+        _LOGIN_FAILURES.pop(rl_key, None)
         user = {
             "id": row["id"],
             "email": row["email"],
@@ -573,7 +615,7 @@ def login(req: LoginReq, response: Response) -> dict[str, Any]:
         }
         token = create_session(conn, user["id"])
         log_audit(conn, user, "LOGIN", "AUTH", {"email": user["email"]})
-        _set_session_cookie(response, token)
+        _set_session_cookie(response, token, request=request)
         return {"token": token, "user": user}
 
 
@@ -601,17 +643,22 @@ def auth_me(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, Any]:
 @app.post("/api/auth/change-password")
 def change_password(
     req: ChangePasswordReq,
+    request: Request = None,  # type: ignore[assignment]
+    x_auth_token: str | None = Header(default=None),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> dict[str, Any]:
     if len(req.new_password) < 8:
         raise HTTPException(status_code=400, detail="Le nouveau mot de passe doit contenir au moins 8 caractères.")
     if req.new_password == req.current_password:
         raise HTTPException(status_code=400, detail="Le nouveau mot de passe doit être différent de l'ancien.")
+    current_token = _extract_token(request, x_auth_token) if request is not None else (x_auth_token if isinstance(x_auth_token, str) else None)
     with get_conn() as conn:
         row = conn.execute("SELECT password_hash FROM users WHERE id = ?", (user["id"],)).fetchone()
         if not row or not verify_password(req.current_password, row["password_hash"]):
             raise HTTPException(status_code=401, detail="Mot de passe actuel incorrect.")
         update_user_password(conn, user["id"], req.new_password, must_change=0)
+        if current_token:
+            conn.execute("DELETE FROM sessions WHERE user_id = ? AND token != ?", (user["id"], current_token))
         log_audit(conn, user, "CHANGE_PASSWORD", "AUTH", {"email": user["email"]})
         updated = {**user, "must_change_password": False}
         return {"status": "ok", "user": updated}
@@ -1335,7 +1382,7 @@ def get_backups(user: dict[str, Any] = Depends(get_current_user)) -> dict[str, A
 @app.post("/api/backups/snapshot")
 def create_snapshot_endpoint(
     req: SnapshotCreateReq,
-    user: dict[str, Any] = Depends(require_write),
+    user: dict[str, Any] = Depends(require_daf),
 ) -> dict[str, Any]:
     snap = create_db_snapshot(req.name.strip() or "Snapshot manuel", req.reason.strip() or "Manuel", user["full_name"])
     with get_conn() as conn:
@@ -1936,45 +1983,51 @@ def draft_conseil_summary_api(
 ) -> dict[str, Any]:
     with get_conn() as conn:
         ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        _, frozen_map = _load_monthly_closes(conn, 2026)
         cs = get_copilot_settings(conn)
-        prompt = (
-            "Rédige en français une synthèse exécutive DAF concise pour la Slide 8 du Conseil d'Administration "
-            "de Menara Préfa Global : exactement 4 puces courtes commençant par '• ', chiffrées en MDH, "
-            "couvrant (1) CA/EBE/RN 2026P, (2) Trésorerie 13S, (3) Risques Loi 69-21 & IS 100 MDH, (4) Décision recommandée."
-        )
-        source = "deterministe"
-        summary = build_default_executive_summary(ws)
-        try:
-            if cs["provider"] == "local" and cs["has_local_config"] and cs["local_model"]:
-                res = run_local_copilot_turn(
-                    base_url=cs["local_base_url"],
-                    model=cs["local_model"],
-                    api_key=resolve_local_api_key(conn),
-                    question=prompt,
-                    ws=ws,
-                    history=[],
-                    context_tag="etats",
-                    context_note="Pack Conseil Slide 8",
-                    private_context=bool(cs["local_private_context"]),
-                )
-                if res.get("answer") and res.get("mode") != "offline":
-                    summary = res["answer"].strip()
-                    source = f"local ({cs['local_model']})"
-            elif cs["provider"] == "gemini" and cs["has_api_key"]:
-                res = run_copilot_turn(
-                    api_key=resolve_gemini_api_key(conn),
-                    model=cs["model"],
-                    question=prompt,
-                    ws=ws,
-                    history=[],
-                    context_tag="etats",
-                    context_note="Pack Conseil Slide 8",
-                )
-                if res.get("answer") and res.get("mode") != "offline":
-                    summary = res["answer"].strip()
-                    source = f"gemini ({res.get('model') or cs['model']})"
-        except Exception:
-            pass
+        local_key = resolve_local_api_key(conn) if cs["provider"] == "local" else ""
+        gemini_key, _ = resolve_gemini_api_key(conn) if cs["provider"] == "gemini" else ("", "")
+
+    prompt = (
+        "Rédige en français une synthèse exécutive DAF concise pour la Slide 8 du Conseil d'Administration "
+        "de Menara Préfa Global : exactement 4 puces courtes commençant par '• ', chiffrées en MDH, "
+        "couvrant (1) CA/EBE/RN 2026P, (2) Trésorerie 13S, (3) Risques Loi 69-21 & IS 100 MDH, (4) Décision recommandée."
+    )
+    source = "deterministe"
+    summary = build_default_executive_summary(ws)
+    try:
+        if cs["provider"] == "local" and cs["has_local_config"] and cs["local_model"]:
+            res = run_local_copilot_turn(
+                question=prompt,
+                ws_payload=ws,
+                frozen_map=frozen_map,
+                local_base_url=cs["local_base_url"],
+                local_model=cs["local_model"],
+                local_api_key=local_key,
+                local_private_context=bool(cs["local_private_context"]),
+                history=[],
+                context_tag="etats",
+                context_note="Pack Conseil Slide 8",
+            )
+            if res.get("reply") and res.get("mode") != "offline":
+                summary = res["reply"].strip()
+                source = f"local ({res.get('model') or cs['local_model']})"
+        elif cs["provider"] == "gemini" and gemini_key:
+            res = run_copilot_turn(
+                question=prompt,
+                ws_payload=ws,
+                frozen_map=frozen_map,
+                api_key=gemini_key,
+                model=cs["model"],
+                history=[],
+                context_tag="etats",
+                context_note="Pack Conseil Slide 8",
+            )
+            if res.get("reply") and res.get("mode") != "offline":
+                summary = res["reply"].strip()
+                source = f"gemini ({res.get('model') or cs['model']})"
+    except Exception:
+        pass
     return {"summary": summary, "source": source}
 
 
@@ -2312,6 +2365,7 @@ async def upload_vault_document_api(
     ai_enriched = 0
     ts = now_iso()
 
+    ai_ctx: dict[str, Any] | None = None
     with get_conn() as conn:
         used_now = int(conn.execute("SELECT COALESCE(SUM(size_bytes), 0) FROM vault_documents").fetchone()[0])
         if used_now + size_bytes > VAULT_QUOTA_BYTES:
@@ -2319,51 +2373,59 @@ async def upload_vault_document_api(
                 status_code=413,
                 detail="Quota du coffre documentaire atteint (150 Mo max sur VPS). Exportez en ZIP ou supprimez d'anciens justificatifs.",
             )
-
-        vault_dir = get_vault_dir()
-        safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)[:90] or "doc.pdf"
-        stored_file = vault_dir / f"{secrets.token_hex(6)}_{safe_name}"
-        stored_file.write_bytes(raw_bytes)
-
         if use_ai and user.get("role") == "DAF":
-            # Enrichissement IA optionnel (Local Mac prioritaire, sinon Gemini avec ICE masqué)
-            try:
-                cs = get_copilot_settings(conn)
-                excerpt_clean = extracted.get("excerpt", "")
-                if cs["provider"] == "local" and cs["has_local_config"] and cs["local_model"]:
-                    ws_tmp = _build_workspace_payload(conn, user, stress_id=stress_id)
-                    r_ai = run_local_copilot_turn(
-                        base_url=cs["local_base_url"],
-                        model=cs["local_model"],
-                        api_key=resolve_local_api_key(conn),
-                        question=f"Résume en 1 phrase comptable ce justificatif Menara Préfa ({extracted['pole']}) : {excerpt_clean}",
-                        ws=ws_tmp,
-                        history=[],
-                        context_tag="audit",
-                        context_note="OCR Coffre",
-                        private_context=bool(cs["local_private_context"]),
-                    )
-                    if r_ai.get("answer") and r_ai.get("mode") != "offline":
-                        extracted["ai_note"] = r_ai["answer"].strip()[:240]
-                        ai_enriched = 1
-                elif cs["provider"] == "gemini" and cs["has_api_key"]:
-                    redacted = re.sub(r"\b\d{15}\b", "[ICE_MASQUE]", excerpt_clean)
-                    ws_tmp = _build_workspace_payload(conn, user, stress_id=stress_id)
-                    r_ai = run_copilot_turn(
-                        api_key=resolve_gemini_api_key(conn),
-                        model=cs["model"],
-                        question=f"Résume en 1 phrase comptable ce justificatif anonymisé ({extracted['pole']}) : {redacted}",
-                        ws=ws_tmp,
-                        history=[],
-                        context_tag="audit",
-                        context_note="OCR Coffre anonymisé",
-                    )
-                    if r_ai.get("answer") and r_ai.get("mode") != "offline":
-                        extracted["ai_note"] = r_ai["answer"].strip()[:240]
-                        ai_enriched = 1
-            except Exception:
-                pass
+            cs = get_copilot_settings(conn)
+            _, frozen_map = _load_monthly_closes(conn, 2026)
+            ws_tmp = _build_workspace_payload(conn, user, stress_id=stress_id)
+            local_key = resolve_local_api_key(conn) if cs["provider"] == "local" else ""
+            gemini_key, _ = resolve_gemini_api_key(conn) if cs["provider"] == "gemini" else ("", "")
+            ai_ctx = {"cs": cs, "frozen_map": frozen_map, "ws_tmp": ws_tmp, "local_key": local_key, "gemini_key": gemini_key}
 
+    # Appel réseau IA hors transaction SQLite (évite tout verrouillage WAL)
+    if ai_ctx is not None:
+        try:
+            cs = ai_ctx["cs"]
+            excerpt_clean = extracted.get("excerpt", "")
+            if cs["provider"] == "local" and cs["has_local_config"] and cs["local_model"]:
+                r_ai = run_local_copilot_turn(
+                    question=f"Résume en 1 phrase comptable ce justificatif Menara Préfa ({extracted['pole']}) : {excerpt_clean}",
+                    ws_payload=ai_ctx["ws_tmp"],
+                    frozen_map=ai_ctx["frozen_map"],
+                    local_base_url=cs["local_base_url"],
+                    local_model=cs["local_model"],
+                    local_api_key=ai_ctx["local_key"],
+                    local_private_context=bool(cs["local_private_context"]),
+                    history=[],
+                    context_tag="audit",
+                    context_note="OCR Coffre",
+                )
+                if r_ai.get("reply") and r_ai.get("mode") != "offline":
+                    extracted["ai_note"] = r_ai["reply"].strip()[:240]
+                    ai_enriched = 1
+            elif cs["provider"] == "gemini" and ai_ctx["gemini_key"]:
+                redacted = re.sub(r"\b\d{15}\b", "[ICE_MASQUE]", excerpt_clean)
+                r_ai = run_copilot_turn(
+                    question=f"Résume en 1 phrase comptable ce justificatif anonymisé ({extracted['pole']}) : {redacted}",
+                    ws_payload=ai_ctx["ws_tmp"],
+                    frozen_map=ai_ctx["frozen_map"],
+                    api_key=ai_ctx["gemini_key"],
+                    model=cs["model"],
+                    history=[],
+                    context_tag="audit",
+                    context_note="OCR Coffre anonymisé",
+                )
+                if r_ai.get("reply") and r_ai.get("mode") != "offline":
+                    extracted["ai_note"] = r_ai["reply"].strip()[:240]
+                    ai_enriched = 1
+        except Exception:
+            pass
+
+    vault_dir = get_vault_dir()
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", filename)[:90] or "doc.pdf"
+    stored_file = vault_dir / f"{secrets.token_hex(6)}_{safe_name}"
+    stored_file.write_bytes(raw_bytes)
+
+    with get_conn() as conn:
         title = Path(filename).stem.replace("_", " ")[:120]
         cur = conn.execute(
             """INSERT INTO vault_documents(
@@ -2428,6 +2490,16 @@ def apply_vault_to_recu_api(
             raise HTTPException(status_code=400, detail="Ce pôle documentaire ne correspond pas à un reçu TVA, CNSS/Paie ou IS.")
         if amt is None or float(amt) <= 0:
             raise HTTPException(status_code=400, detail="Aucun montant MAD exploitable détecté sur ce justificatif.")
+        if mod in ("tva", "paie"):
+            mc = conn.execute(
+                "SELECT status FROM monthly_closes WHERE year = ? AND month_index = ?",
+                (yr, p_idx),
+            ).fetchone()
+            if mc and mc["status"] == "CLOSED":
+                raise HTTPException(
+                    status_code=409,
+                    detail="Ce mois est clôturé (CLOSED). Rouvrez la clôture mensuelle (DAF) avant d'appliquer ce justificatif.",
+                )
         conn.execute(
             """INSERT INTO recu_entries(module, year, period_index, amount_mad, updated_at, updated_by)
                VALUES (?,?,?,?,?,?)
@@ -2472,10 +2544,12 @@ def download_vault_doc_api(doc_id: int, user: dict[str, Any] = Depends(get_curre
         if not p.exists():
             raise HTTPException(status_code=404, detail="Fichier physique introuvable sur disque.")
         data = p.read_bytes()
+    safe_dl = re.sub(r'[^A-Za-z0-9._-]+', '_', Path(row["filename"]).name)[:90] or "document.pdf"
+    safe_mime = "application/pdf" if safe_dl.lower().endswith(".pdf") else "application/octet-stream"
     return Response(
         content=data,
-        media_type=row["mime_type"] or "application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="{row["filename"]}"'},
+        media_type=safe_mime,
+        headers={"Content-Disposition": f'attachment; filename="{safe_dl}"'},
     )
 
 

@@ -2,6 +2,25 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [2.9.0] — 2026-12-28 (PR #8 — Sprint A)
+### Corrigé & Sécurisé
+- **Correction des bugs P0 IA & Exports** (`backend/main.py`, `backend/exporters.py`, `backend/db.py`) :
+  - Correction des signatures d'appel IA dans `POST /api/export/conseil/draft-summary` et `POST /api/vault/upload` (arguments nommés exacts, dépaquetage du tuple `(gemini_key, _)`, lecture de `res.get("reply")` et appels réseau déplacés hors du contexte `with get_conn()`).
+  - Correction des formules Excel CGNC (`export_cgnc_xlsx`) : ajout de la ligne `616 · Impôts et taxes` au CPC (`EBE = VA - 616 - Personnel`), séparation des `Provisions Durables (Cl. 15)` du Passif Circulant au Bilan pour des agrégats `FR / BFG / TN` exacts, et cellules TVA reçues vides si non saisies (`=IF(C4="","",C4-B4)`).
+  - Correction Slide 7 du Pack Conseil `.pptx` (`ctrls.get("passed", 0)` au lieu de `ok`) et ponctuation de la synthèse par défaut (`build_default_executive_summary`).
+  - Optimisation SQLite (`PRAGMA journal_mode = WAL` exécuté une seule fois dans `init_db()`) et suppression physique des fichiers `data/vault/` lors de `reset_to_demo_state()`.
+- **Durcissement Sécurité, RBAC, XSS & SSRF** (`backend/copilot.py`, `backend/main.py`, `frontend/api.js`, `frontend/charts.js`, `frontend/app.js`) :
+  - Blocage des redirections HTTP `3xx` (`_NoRedirectHandler`) sur tous les appels LLM locaux pour éliminer tout contournement SSRF.
+  - En-têtes HTTP de sécurité (`X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`), cookie de session `Secure` automatique sur HTTPS/reverse-proxy, limitation de débit sur `/api/auth/login` (`429`), et révocation des autres sessions sur changement de mot de passe.
+  - Suppression du stockage du jeton de session dans `localStorage` (cookie `HttpOnly` uniquement).
+  - Contrôle RBAC renforcé : `POST /api/backups/snapshot` réservé au `DAF`, annuaire `users` masqué aux non-DAF, `audit_logs` masqué au rôle `LECTURE`, et blocage HTTP `409 Conflict` sur `POST /api/vault/{id}/apply-recu` pour un mois clôturé.
+  - Échappement XSS complet dans `window.chartTip.show`, `showToast` (`textContent`), `escAttr` et les libellés dynamiques ; `Content-Disposition` et `media_type` sécurisés sur `/api/vault/{id}/download`.
+- **UI/UX, Responsive Tablette & Palette WCAG AA/AAA « Pierre Minérale & Bleu Atlas Menara »** (`frontend/styles.css`, `frontend/index.html`, `frontend/ratios.js`, `frontend/charts.js`, `frontend/app.js`) :
+  - Nouvelle palette institutionnelle Light & Dark conforme WCAG AA/AAA (`--warning-foreground`, `--error-foreground`, `--subtle-foreground` renforcés, teintes `.tint-*` calibrées).
+  - Correction de la navigation tablette (`768–1023px` : barre basse affichée jusqu'à `lg:hidden`), accès direct au Studio **Pack Conseil** sur mobile & dans `⌘K`, avatar profil conservé en barre latérale réduite, confirmation modale avant les actions destructives, correction de `handleAlertAction` (`plan13s`), garde anti-course `wsReqSeq` et arrêt propre du timer `copilotPullTimer`.
+- **Cache-busting frontend** : passage à `?v=16`.
+- **Tests** : mise à jour des assertions Excel/PPTX + ajout de `test_sprint_a_security_ai_draft_and_closed_month_guard` (`23/23`).
+
 ## [2.8.0] — 2026-12-27 (PR #7)
 ### Ajouté
 - **Connecteur ERP (`X-ERP-Key`), Balance Âgée Réelle & Analytique Familles Béton** (`backend/erp.py`, `backend/db.py`, `backend/main.py`, `frontend/api.js`, `frontend/app.js`) :

@@ -977,12 +977,28 @@ def _local_root_url(validated_url: str) -> str:
     return validated_url[:-3].rstrip("/") if validated_url.endswith("/v1") else validated_url
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Bloque toute redirection HTTP 3xx pour empêcher un contournement anti-SSRF."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(
+            req.full_url, code, f"Redirection HTTP bloquée (sécurité anti-SSRF) vers {newurl}", headers, fp
+        )
+
+
+_LOCAL_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+
+
+def _local_urlopen(req: urllib.request.Request, timeout: int = 8):
+    return _LOCAL_OPENER.open(req, timeout=timeout)
+
+
 def _http_get_json(url: str, local_api_key: str = "", timeout: int = 8) -> dict[str, Any]:
     headers = {"Accept": "application/json"}
     if local_api_key:
         headers["Authorization"] = f"Bearer {local_api_key}"
     req = urllib.request.Request(url, method="GET", headers=headers)
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with _local_urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
 
 
@@ -1109,7 +1125,7 @@ def _open_ollama_pull_stream(root_url: str, model_name: str, local_api_key: str 
         headers["Authorization"] = f"Bearer {local_api_key}"
     data = json.dumps({"name": model_name, "stream": True}).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST", headers=headers)
-    return urllib.request.urlopen(req, timeout=1800)
+    return _local_urlopen(req, timeout=1800)
 
 
 def _run_ollama_pull_worker(root_url: str, model_name: str, local_api_key: str = "") -> None:
@@ -1199,7 +1215,7 @@ def _call_local_openai_chat(
     data = json.dumps(payload).encode("utf-8")
     req = urllib.request.Request(url, data=data, method="POST", headers=headers)
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:
+        with _local_urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.HTTPError as exc:
         raw_err = exc.read().decode("utf-8", errors="ignore")
