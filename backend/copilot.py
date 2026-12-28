@@ -169,6 +169,29 @@ def build_anonymized_context(ws_payload: dict[str, Any], active_context: str = "
             "total": ws_payload["controls"]["total"],
             "critical_failures": ws_payload["controls"]["critical_failures"],
         },
+        "erp_aged_aggregates": {
+            "dso_reel_j": round(float((ws_payload.get("erp_aged_summary") or {}).get("dso_real", 0.0)), 1),
+            "dpo_reel_j": round(float((ws_payload.get("erp_aged_summary") or {}).get("dpo_real", 0.0)), 1),
+            "ar_total_mad": round(float(((ws_payload.get("erp_aged_summary") or {}).get("ar") or {}).get("total", 0.0)), 0),
+            "ar_overdue_60_plus_mad": round(float(((ws_payload.get("erp_aged_summary") or {}).get("ar") or {}).get("overdue_60_plus", 0.0)), 0),
+            "ap_total_mad": round(float(((ws_payload.get("erp_aged_summary") or {}).get("ap") or {}).get("total", 0.0)), 0),
+        },
+        "precast_families_aggregates": [
+            {
+                "famille": str(f.get("family", "")),
+                "ca_reel_mad": round(float(f.get("ca_reel", 0.0)), 0),
+                "marge_brute_pct": round(float(f.get("marge_reel_pct", 0.0)), 1),
+                "ecart_ca_budget_mad": round(float(f.get("ecart_ca", 0.0)), 0),
+            }
+            for f in ((ws_payload.get("erp_analytics_families") or {}).get("items") or [])
+        ],
+        "banking_aggregates": {
+            "facilities_count": len(ws_payload.get("bank_facilities") or []),
+            "total_credit_cap_mad": round(sum(float(b.get("fc_cap", 0.0)) + float(b.get("lcn_cap", 0.0)) for b in (ws_payload.get("bank_facilities") or [])), 0),
+            "total_credit_used_mad": round(sum(float(b.get("fc_used", 0.0)) + float(b.get("lcn_used", 0.0)) for b in (ws_payload.get("bank_facilities") or [])), 0),
+            "reconciled_tx_count": int(((ws_payload.get("bank_summary") or {}).get("reconciled_count") or 0)),
+            "unmatched_tx_count": int(((ws_payload.get("bank_summary") or {}).get("unmatched_count") or 0)),
+        },
     }
 
 

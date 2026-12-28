@@ -215,7 +215,7 @@ def init_db() -> None:
                 name TEXT NOT NULL,
                 ice TEXT NOT NULL,
                 attestation_status TEXT NOT NULL,
-                ras_rate TEXT NOT NULL CHECK(ras_rate IN ('75%','100%'))
+                ras_rate TEXT NOT NULL CHECK(ras_rate IN ('0%','75%','100%'))
             );
 
             CREATE TABLE IF NOT EXISTS documents (
@@ -561,10 +561,57 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             cout_reel REAL NOT NULL DEFAULT 0,
             updated_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS bank_facilities (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            bank_code TEXT NOT NULL,
+            bank_name TEXT NOT NULL,
+            cgnc_code TEXT NOT NULL DEFAULT '514100',
+            fc_used REAL NOT NULL DEFAULT 0,
+            fc_cap REAL NOT NULL DEFAULT 0,
+            lcn_used REAL NOT NULL DEFAULT 0,
+            lcn_cap REAL NOT NULL DEFAULT 0,
+            cautions REAL NOT NULL DEFAULT 0,
+            rate_pct REAL NOT NULL DEFAULT 5.4,
+            updated_at TEXT NOT NULL
+        );
         """
     )
 
+    # Migration douce ras_vendors : autoriser '0%' (art. 117 CGI personnes morales avec attestation valide)
+    ras_sql_row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='ras_vendors'"
+    ).fetchone()
+    if ras_sql_row and "'0%'" not in (ras_sql_row["sql"] or ""):
+        conn.executescript(
+            """
+            CREATE TABLE ras_vendors_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                name TEXT NOT NULL,
+                ice TEXT NOT NULL,
+                attestation_status TEXT NOT NULL,
+                ras_rate TEXT NOT NULL CHECK(ras_rate IN ('0%','75%','100%'))
+            );
+            INSERT INTO ras_vendors_new(id, name, ice, attestation_status, ras_rate)
+            SELECT id, name, ice, attestation_status, ras_rate FROM ras_vendors;
+            DROP TABLE ras_vendors;
+            ALTER TABLE ras_vendors_new RENAME TO ras_vendors;
+            """
+        )
+
     _seed_erp_if_empty(conn)
+    if conn.execute("SELECT COUNT(*) FROM bank_facilities").fetchone()[0] == 0:
+        ts_bf = now_iso()
+        conn.executemany(
+            """
+            INSERT INTO bank_facilities(bank_code, bank_name, cgnc_code, fc_used, fc_cap, lcn_used, lcn_cap, cautions, rate_pct, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            [
+                ("AWB", "Attijariwafa Bank", "514101", 8000000.0, 25000000.0, 12000000.0, 30000000.0, 18500000.0, 5.25, ts_bf),
+                ("BCP", "Banque Centrale Populaire", "514102", 4000000.0, 20000000.0, 6000000.0, 15000000.0, 9200000.0, 5.45, ts_bf),
+            ],
+        )
 
     cs_cols = {r["name"] for r in conn.execute("PRAGMA table_info(copilot_settings)").fetchall()}
     for col_name, col_def in (
@@ -760,10 +807,10 @@ def _seed_if_empty(conn: sqlite3.Connection) -> None:
         conn.executemany(
             "INSERT INTO ras_vendors(name, ice, attestation_status, ras_rate) VALUES (?,?,?,?)",
             [
-                ("TransHaouz Logistique", "001874502000067", "Valide (Mars 2027)", "75%"),
+                ("TransHaouz Logistique SARL", "001874502000067", "Valide (< 6 mois — Mars 2027)", "0%"),
                 ("Maintenance Électro-Sud", "002641098000033", "Expirée (Oct 2026)", "100%"),
-                ("Cabinet Conseil Kech", "002914552000074", "Attestation manquante", "100%"),
-                ("Location Engins Tensift", "001745210000059", "Valide (Fév 2027)", "75%"),
+                ("Cabinet Conseil Kech (PP)", "002914552000074", "Valide (Personne Physique)", "75%"),
+                ("Location Engins Tensift SARL", "001745210000059", "Attestation manquante", "100%"),
             ],
         )
 
@@ -1150,6 +1197,7 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         created_by=user["full_name"],
     )
     business_tables = (
+        "bank_facilities",
         "aged_balances",
         "analytics_families",
         "vault_documents",
@@ -1176,6 +1224,17 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         for tbl in business_tables:
             conn.execute(f"DELETE FROM {tbl}")
         _seed_if_empty(conn)
+        ts_bf = now_iso()
+        conn.executemany(
+            """
+            INSERT INTO bank_facilities(bank_code, bank_name, cgnc_code, fc_used, fc_cap, lcn_used, lcn_cap, cautions, rate_pct, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            [
+                ("AWB", "Attijariwafa Bank", "514101", 8000000.0, 25000000.0, 12000000.0, 30000000.0, 18500000.0, 5.25, ts_bf),
+                ("BCP", "Banque Centrale Populaire", "514102", 4000000.0, 20000000.0, 6000000.0, 15000000.0, 9200000.0, 5.45, ts_bf),
+            ],
+        )
         log_audit(
             conn,
             user,

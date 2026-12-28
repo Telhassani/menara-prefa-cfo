@@ -1,13 +1,13 @@
-import { api } from './api.js?v=16';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=16';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=16';
+import { api } from './api.js?v=17';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=17';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=17';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=16';
+} from './copilot.js?v=17';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -1114,10 +1114,21 @@ function renderTreso() {
     const autoReadyCount = txs.filter(t => t.status === 'UNMATCHED' && suggs[String(t.id)] && suggs[String(t.id)].score >= 90).length;
     const hasClosing = act.latest_closing && (act.latest_closing.AWB !== null || act.latest_closing.BCP !== null);
 
-    const banks = [
-      { code: 'AWB', nom: 'Attijariwafa Bank (AWB)', cgnc: '514110', solde: d.awb_matin, closing: act.latest_closing?.AWB ?? null, facUsed: 12e6, facCap: 25e6, lcnUsed: 8.4e6, lcnCap: 18e6, caut: 14.2e6, taux: '5,6 %' },
-      { code: 'BCP', nom: 'Banque Populaire (BCP)', cgnc: '514120', solde: d.bcp_matin, closing: act.latest_closing?.BCP ?? null, facUsed: 6.5e6, facCap: 20e6, lcnUsed: 5.1e6, lcnCap: 14e6, caut: 9.8e6, taux: '5,8 %' },
-    ];
+    const facilities = ui.ws.bank_facilities || [];
+    const banks = facilities.map(bf => ({
+      id: bf.id,
+      code: bf.bank_code,
+      nom: `${bf.bank_name} (${bf.bank_code})`,
+      cgnc: bf.cgnc_code || '514100',
+      solde: bf.bank_code === 'AWB' ? d.awb_matin : bf.bank_code === 'BCP' ? d.bcp_matin : 0,
+      closing: act.latest_closing?.[bf.bank_code] ?? null,
+      facUsed: Number(bf.fc_used || 0),
+      facCap: Math.max(1, Number(bf.fc_cap || 1)),
+      lcnUsed: Number(bf.lcn_used || 0),
+      lcnCap: Math.max(1, Number(bf.lcn_cap || 1)),
+      caut: Number(bf.cautions || 0),
+      taux: `${Number(bf.rate_pct || 0).toFixed(2).replace('.', ',')} %`,
+    }));
 
     const filteredTxs = txs.filter(t => {
       if (ui.bankCodeFilter !== 'ALL' && t.bank !== ui.bankCodeFilter) return false;
@@ -1126,12 +1137,17 @@ function renderTreso() {
       return true;
     });
 
-    const bankCards = `<div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${banks.map(b => `
+    const bankCards = `
+      <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+        <span style="color:var(--muted-foreground);"><strong>${banks.length}</strong> établissement${banks.length > 1 ? 's' : ''} bancaire${banks.length > 1 ? 's' : ''} actif${banks.length > 1 ? 's' : ''} (lignes dynamiques SQLite)</span>
+        ${canBankWrite ? `<button onclick="appActions.openAddBankFacilityModal()" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">${ICONS.plus} Ajouter une ligne bancaire</button>` : ''}
+      </div>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">${banks.map(b => `
       <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <div class="font-mono" style="color:var(--subtle-foreground);">${b.cgnc} · ${b.code}</div>
-            <h2 class="text-base font-bold">${b.nom}</h2>
+            <div class="font-mono" style="color:var(--subtle-foreground);">${escHtml(b.cgnc)} · ${escHtml(b.code)}</div>
+            <h2 class="text-base font-bold">${escHtml(b.nom)}</h2>
           </div>
           <div class="text-right">
             <div style="color:var(--muted-foreground);">Position matinale</div>
@@ -1139,8 +1155,11 @@ function renderTreso() {
             ${b.closing !== null ? `<div class="text-[11px] font-mono mt-0.5" style="color:var(--success);">Dernier relevé : ${fmtMoney(b.closing, true)}</div>` : ''}
           </div>
         </div>
-        ${[['Facilité de caisse', b.facUsed, b.facCap, 'var(--chart-1)'], ['Plafond Escompte LCN', b.lcnUsed, b.lcnCap, 'var(--chart-2)']].map(([l, u, cap, c]) => `<div class="space-y-1"><div class="flex justify-between"><span>${l}</span><span class="font-mono">${fmtMoney(u)} / ${fmtMoney(cap, true)} (${Math.round(u / cap * 100)} %)</span></div><div class="h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${(u / cap) * 100}%;background:${c};"></div></div></div>`).join('')}
-        <div class="pt-2.5 border-t border-[var(--card-border)] flex justify-between"><span>Cautions BTP (ETIC B9) : <strong class="font-mono">${fmtMoney(b.caut, true)}</strong></span><span>Taux : <strong class="font-mono">${b.taux}</strong></span></div>
+        ${[['Facilité de caisse', b.facUsed, b.facCap, 'var(--chart-1)'], ['Plafond Escompte LCN', b.lcnUsed, b.lcnCap, 'var(--chart-2)']].map(([l, u, cap, c]) => `<div class="space-y-1"><div class="flex justify-between"><span>${l}</span><span class="font-mono">${fmtMoney(u)} / ${fmtMoney(cap, true)} (${Math.min(100, Math.round(u / cap * 100))} %)</span></div><div class="h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${Math.min(100, (u / cap) * 100)}%;background:${c};"></div></div></div>`).join('')}
+        <div class="pt-2.5 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-2">
+          <span>Cautions BTP (ETIC B9) : <strong class="font-mono">${fmtMoney(b.caut, true)}</strong> · Taux : <strong class="font-mono">${b.taux}</strong></span>
+          ${canBankWrite && banks.length > 1 ? `<button onclick="appActions.deleteBankFacility(${b.id})" class="px-2 h-6 rounded-md border border-[var(--card-border)] hover:border-[var(--error)] text-[11px]">Supprimer</button>` : ''}
+        </div>
       </div>`).join('')}</div>`;
 
     const importBar = `
@@ -1351,7 +1370,7 @@ function renderPostes() {
       </div>
       <div class="lg:col-span-4 flex flex-wrap items-center lg:justify-end gap-1.5 text-xs">
         <span class="font-semibold" style="color:var(--subtle-foreground);">RAS TVA :</span>
-        <span class="px-2.5 py-0.5 rounded-full border tint-success font-semibold">${rasSummary.length - ras100} OK (75 %)</span>
+        <span class="px-2.5 py-0.5 rounded-full border tint-success font-semibold">${rasSummary.length - ras100} OK (0/75 %)</span>
         ${ras100 ? `<span class="px-2.5 py-0.5 rounded-full border tint-error font-semibold">${ras100} à 100 %</span>` : ''}
       </div>
     </section>`;
@@ -1386,6 +1405,7 @@ function renderPostes() {
             <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">TVA Collectée</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaColl)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.tvaColl)}</td></tr>
             <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">Déductible charges</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaDedCh)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.tvaDedCh)}</td></tr>
             <tr><td class="sticky-col bg-[var(--card)] py-2 px-3">Déductible immos</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaDedIm)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]">${fmtMoney(t26.tvaDedIm)}</td></tr>
+            <tr><td class="sticky-col bg-[var(--card)] py-2 px-3" style="color:var(--muted-foreground);">Crédit TVA reporté (3456)</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular" style="color:var(--muted-foreground);">${fmtMoney(x.tvaCreditOut || 0)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular bg-[var(--card-subtle)]" style="color:var(--muted-foreground);">${fmtMoney(t26.tvaCreditEnd || 0)}</td></tr>
             <tr class="row-subtotal"><td class="sticky-col row-subtotal py-2 px-3">TVA À DÉCAISSER</td>${m26.map(x => `<td class="py-2 px-1.5 text-right font-mono tabular">${fmtMoney(x.tvaNette)}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(t26.tvaNette)}</td></tr>
             <tr><td class="sticky-col bg-[var(--card)] py-2 px-3 font-semibold" style="color:var(--success);">Reçu SIMPL-TVA</td>${ui.ws.recu.tva.map((v, i) => { const locked = isMonthClosed(i); const disp = fmtRecuInputVal(v); return `<td class="py-1.5 px-1 text-right">${locked ? `<span class="inline-flex items-center justify-end font-mono text-xs px-1.5 py-1 rounded bg-[var(--card-subtle)]" style="color:var(--muted-foreground);" title="Mois clôturé">${disp || '—'}</span>` : `<div class="editable-chip editable-chip-recu w-full py-0.5 px-1"><input ${ro} class="fin-num-input fin-num-input-recu" style="min-width:34px;" type="text" value="${disp}" placeholder="—" onchange="appActions.updateRecuUnit('tva',${i},this.value)" aria-label="Reçu TVA ${MONTHS_FR[i]}" /></div>`}</td>`; }).join('')}<td class="py-2 px-3 text-right font-mono tabular font-semibold bg-[var(--card-subtle)]" style="color:var(--success);">${fmtMoney(ui.ws.recu.tva.reduce((a, b) => a + (b || 0), 0))}</td></tr>
             <tr class="row-total"><td class="sticky-col row-total py-2 px-3">ÉCART REÇU − PROJ.</td>${ui.ws.recu.tva.map((v, i) => `<td class="py-2 px-1.5 text-right font-mono tabular" style="${v !== null && Math.abs(v - m26[i].tvaNette) > 2e5 ? 'color:var(--warning);' : ''}">${v !== null ? fmtMoney(v - m26[i].tvaNette) : '—'}</td>`).join('')}<td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(ui.ws.recu.tva.reduce((a, v, i) => a + (v !== null ? v - m26[i].tvaNette : 0), 0))}</td></tr>
@@ -1394,9 +1414,15 @@ function renderPostes() {
       </div>
 
       <div class="surface-elevated rounded-2xl p-4 space-y-2.5">
-        <div class="text-[14px] font-bold">Contrôle RAS TVA Fournisseurs (75 % / 100 %)</div>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="text-[14px] font-bold">Contrôle RAS TVA Fournisseurs — Art. 117 CGI (0 % / 75 % / 100 %)</div>
+          ${!ro ? `<button onclick="appActions.openAddRasVendorModal()" class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold">${ICONS.plus} Ajouter un prestataire</button>` : ''}
+        </div>
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 text-xs">
-          ${rasSummary.map(v => `<div class="p-3 rounded-xl surface-subtle flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-semibold truncate">${v.name}</div><div class="truncate" style="color:var(--muted-foreground);">${v.attestation_status}</div></div><span class="px-2 py-0.5 rounded-full border font-mono font-bold shrink-0 ${v.ras_rate === '100%' ? 'tint-error' : 'tint-success'}">${v.ras_rate}</span></div>`).join('')}
+          ${rasSummary.map(v => {
+            const cls = v.ras_rate === '100%' ? 'tint-error' : v.ras_rate === '75%' ? 'tint-warning' : 'tint-success';
+            return `<div class="p-3 rounded-xl surface-subtle flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-semibold truncate">${escHtml(v.name)}</div><div class="truncate" style="color:var(--muted-foreground);">${escHtml(v.attestation_status)} · ICE ${escHtml(v.ice)}</div></div><div class="flex items-center gap-1.5 shrink-0"><span class="px-2 py-0.5 rounded-full border font-mono font-bold ${cls}">${escHtml(v.ras_rate)}</span>${!ro ? `<button onclick="appActions.deleteRasVendor(${v.id})" title="Supprimer" class="w-6 h-6 rounded-md border border-[var(--card-border)] hover:border-[var(--error)] flex items-center justify-center text-[11px]">×</button>` : ''}</div></div>`;
+          }).join('')}
         </div>
       </div>`;
   } else if (ui.posteActive === 'is') {
@@ -3311,6 +3337,88 @@ window.appActions = {
       renderAll();
       showToast(`Fichier ERP (${dataset}) importé avec succès`);
     } catch (err) { showToast(err.message, true); }
+  },
+  openAddBankFacilityModal() {
+    this.openModal('Ajouter une ligne bancaire (BOA, CIH, SGMB…)', `
+      <form onsubmit="appActions.submitBankFacility(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Code banque</span><input id="bfCode" required maxlength="12" placeholder="BOA" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Compte CGNC</span><input id="bfCgnc" value="514103" maxlength="12" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <label class="block space-y-1"><span class="font-semibold">Établissement</span><input id="bfName" required placeholder="Bank Of Africa" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">FC autorisée (MAD)</span><input id="bfFcCap" type="number" step="500000" value="15000000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">FC utilisée (MAD)</span><input id="bfFcUsed" type="number" step="500000" value="0" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Plafond LCN (MAD)</span><input id="bfLcnCap" type="number" step="500000" value="12000000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">LCN utilisée (MAD)</span><input id="bfLcnUsed" type="number" step="500000" value="0" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Cautions BTP (MAD)</span><input id="bfCaut" type="number" step="500000" value="5000000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Taux (%)</span><input id="bfRate" type="number" step="0.05" value="5.5" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+          <button type="submit" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer</button>
+        </div>
+      </form>`);
+  },
+  submitBankFacility(e) {
+    e.preventDefault();
+    const payload = {
+      bank_code: document.getElementById('bfCode').value.trim(),
+      bank_name: document.getElementById('bfName').value.trim(),
+      cgnc_code: document.getElementById('bfCgnc').value.trim(),
+      fc_cap: Number(document.getElementById('bfFcCap').value || 0),
+      fc_used: Number(document.getElementById('bfFcUsed').value || 0),
+      lcn_cap: Number(document.getElementById('bfLcnCap').value || 0),
+      lcn_used: Number(document.getElementById('bfLcnUsed').value || 0),
+      cautions: Number(document.getElementById('bfCaut').value || 0),
+      rate_pct: Number(document.getElementById('bfRate').value || 5.5),
+    };
+    this.closeModal();
+    applyWorkspace(api.createBankFacility(payload, ui.stressId), `Ligne bancaire ${payload.bank_code} ajoutée`);
+  },
+  deleteBankFacility(id) {
+    this.openModal('Supprimer cette ligne bancaire ?', `
+      <p style="color:var(--muted-foreground);">La ligne bancaire #${Number(id)} sera retirée du cockpit Trésorerie.</p>
+      <div class="flex justify-end gap-2 pt-2">
+        <button onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+        <button onclick="appActions.closeModal();appActions.executeDeleteBankFacility(${Number(id)})" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--error);color:var(--error-foreground);">Supprimer</button>
+      </div>`);
+  },
+  executeDeleteBankFacility(id) {
+    applyWorkspace(api.deleteBankFacility(id, ui.stressId), 'Ligne bancaire supprimée');
+  },
+  openAddRasVendorModal() {
+    this.openModal('Ajouter un prestataire RAS TVA (Art. 117 CGI)', `
+      <form onsubmit="appActions.submitRasVendor(event)" class="space-y-3 text-xs">
+        <label class="block space-y-1"><span class="font-semibold">Raison sociale / Nom</span><input id="rasName" required placeholder="Ex: Transport Atlas SARL" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <label class="block space-y-1"><span class="font-semibold">ICE (15 chiffres)</span><input id="rasIce" required placeholder="001234567000089" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        <label class="block space-y-1"><span class="font-semibold">Statut attestation fiscale (&lt; 6 mois)</span><input id="rasAtt" required value="Valide (< 6 mois)" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <label class="block space-y-1"><span class="font-semibold">Taux RAS TVA applicable</span>
+          <select id="rasRate" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]">
+            <option value="0%">0 % — Personne morale avec attestation valide (&lt; 6 mois)</option>
+            <option value="75%">75 % — Personne physique prestataire (Art. 117)</option>
+            <option value="100%">100 % — Attestation expirée ou manquante</option>
+          </select>
+        </label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+          <button type="submit" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Ajouter</button>
+        </div>
+      </form>`);
+  },
+  submitRasVendor(e) {
+    e.preventDefault();
+    const payload = {
+      name: document.getElementById('rasName').value.trim(),
+      ice: document.getElementById('rasIce').value.trim(),
+      attestation_status: document.getElementById('rasAtt').value.trim(),
+      ras_rate: document.getElementById('rasRate').value,
+    };
+    this.closeModal();
+    applyWorkspace(api.createRasVendor(payload, ui.stressId), `Prestataire RAS « ${payload.name} » ajouté`);
+  },
+  deleteRasVendor(id) {
+    applyWorkspace(api.deleteRasVendor(id, ui.stressId), 'Prestataire RAS supprimé');
   },
 };
 

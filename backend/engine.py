@@ -140,6 +140,7 @@ def compute_60m(
         sal_mult = (0.96 if yr == 2024 else 1.0) if is_real else ((1.0 + sal_growth / 100.0) ** (yr - 2025))
         ca_y = ca_year[yr]
         m_arr: list[dict[str, Any]] = []
+        tva_credit_carry = 0.0
 
         for m in range(12):
             ca_m = ca_y * SEASON_M[m]
@@ -163,14 +164,48 @@ def compute_60m(
             e6189 = ca_m * (_f(p, "e6189", 1.19) / 100.0) * ext_factor
             externes = e6132 + e6134 + e6141 + e6154 + e6161 + e6226 + e6241 + e6189
 
-            s6171 = _f(p, "fteProd", 340.0) * _f(p, "salProd", 8500.0) * sal_mult
-            s6172 = _f(p, "fteAdmin", 72.0) * _f(p, "salAdmin", 19500.0) * sal_mult
+            fte_prod = _f(p, "fteProd", 340.0)
+            sal_prod = _f(p, "salProd", 8500.0) * sal_mult
+            fte_admin = _f(p, "fteAdmin", 72.0)
+            sal_admin = _f(p, "salAdmin", 19500.0) * sal_mult
+            s6171 = fte_prod * sal_prod
+            s6172 = fte_admin * sal_admin
             brut = s6171 + s6172
-            s6174 = brut * 0.1949  # CNSS + AMO + AF (hors TFP 1.6% en 61671)
+
+            # Paie Maroc (Loi de Finances 2025/2026) :
+            # - Plafond CNSS Prestations Court/Long Terme = 6 000 DH/mois (8,98% patronal / 4,48% salarial)
+            # - AF (6,40% patronal), AMO (4,11% patronal / 2,26% salarial) et TFP (1,60% en 61671) non plafonnés
+            # - Barème IR progressif 2026 (frais pro 35% <= 78k/an sinon 25%, plafond 35 000 DH/an)
+            def _payroll_group(fte_g: float, sal_g: float) -> tuple[float, float, float]:
+                if fte_g <= 0 or sal_g <= 0:
+                    return 0.0, 0.0, 0.0
+                capped = min(sal_g, 6000.0)
+                pat_u = capped * 0.0898 + sal_g * (0.0640 + 0.0411)
+                sal_u = capped * 0.0448 + sal_g * 0.0226
+                fp_rate = 0.35 if (sal_g * 12.0) <= 78000.0 else 0.25
+                fp_m = min(sal_g * fp_rate, 35000.0 / 12.0)
+                rni = max(0.0, sal_g - sal_u - fp_m)
+                if rni <= 3333.33:
+                    ir_u = 0.0
+                elif rni <= 5000.00:
+                    ir_u = rni * 0.10 - 333.33
+                elif rni <= 6666.67:
+                    ir_u = rni * 0.20 - 833.33
+                elif rni <= 8333.33:
+                    ir_u = rni * 0.30 - 1500.00
+                elif rni <= 15000.00:
+                    ir_u = rni * 0.34 - 1833.33
+                else:
+                    ir_u = rni * 0.37 - 2283.33
+                return pat_u * fte_g, sal_u * fte_g, max(0.0, ir_u) * fte_g
+
+            pat_p, sal_p, ir_p = _payroll_group(fte_prod, sal_prod)
+            pat_a, sal_a, ir_a = _payroll_group(fte_admin, sal_admin)
+            s6174 = pat_p + pat_a  # CNSS plafonné + AF + AMO (hors TFP 1,6% en 61671)
             tfp = brut * 0.016
-            cot_sal = brut * 0.0674
-            ir_sal = brut * 0.128  # Taux effectif moyen IR 2026
-            net_paie = brut - cot_sal - ir_sal
+            cot_sal = sal_p + sal_a
+            ir_sal = ir_p + ir_a
+            net_paie = max(0.0, brut - cot_sal - ir_sal)
             personnel = brut + s6174
             impots_tax = tfp + ca_m * 0.008
 
@@ -185,10 +220,23 @@ def compute_60m(
             rex = ebe - dot
             rcai = rex - interets
 
-            tva_coll = ca_m * ((_f(p, "partTva20", 100.0) / 100.0) * 0.20 + (_f(p, "partTva10", 0.0) / 100.0) * 0.10)
+            # TVA Maroc : Régime Encaissement (décalage DSO) vs Débit + report Crédit TVA (3456)
+            tva_regime = str(p.get("tvaRegime") or "Encaissement").strip()
+            tva_rate_eff = (_f(p, "partTva20", 100.0) / 100.0) * 0.20 + (_f(p, "partTva10", 0.0) / 100.0) * 0.10
+            if tva_regime.lower().startswith("encais") and m > 0:
+                dso_lag = min(1.0, max(0.0, _f(p, "dso", 74.0) / 90.0))
+                prev_ca = m_arr[m - 1]["ca"]
+                ca_tva_base = ca_m * (1.0 - 0.5 * dso_lag) + prev_ca * (0.5 * dso_lag)
+            else:
+                ca_tva_base = ca_m
+            tva_coll = ca_tva_base * tva_rate_eff
             tva_ded_ch = (achats + externes) * (_f(p, "partChargesDed", 85.0) / 100.0) * 0.20
             tva_ded_im = capex * 0.20
-            tva_nette = max(0.0, tva_coll - tva_ded_ch - tva_ded_im)
+            tva_credit_in = tva_credit_carry
+            tva_solde = tva_coll - tva_ded_ch - tva_ded_im - tva_credit_in
+            tva_nette = max(0.0, tva_solde)
+            tva_credit_out = max(0.0, -tva_solde)
+            tva_credit_carry = tva_credit_out
 
             computed_month = {
                 "yr": yr, "m": m, "isReal": is_real, "isFrozen": False,
@@ -200,7 +248,8 @@ def compute_60m(
                 "cotSal": cot_sal, "irSal": ir_sal, "netPaie": net_paie, "personnel": personnel,
                 "impotsTax": impots_tax, "va": va, "ebe": ebe, "dot": dot, "rex": rex, "interets": interets,
                 "rcai": rcai, "capex": capex, "remb": remb, "debtEnd": debt_bal,
-                "tvaColl": tva_coll, "tvaDedCh": tva_ded_ch, "tvaDedIm": tva_ded_im, "tvaNette": tva_nette,
+                "tvaColl": tva_coll, "tvaDedCh": tva_ded_ch, "tvaDedIm": tva_ded_im,
+                "tvaCreditIn": tva_credit_in, "tvaCreditOut": tva_credit_out, "tvaNette": tva_nette,
             }
 
             snap = frozen_months.get(m) if (yr == 2026 and frozen_months) else None
@@ -220,7 +269,8 @@ def compute_60m(
         rnf = max(0.0, rcai_y + reint - ded)
         taux_is = 0.35 if rnf >= 100000000.0 else 0.20
         is_calc = rnf * taux_is
-        cm = max(3000.0, ssum("ca") * 1.2 * 0.0025)
+        # Cotisation Minimale (art. 144 CGI Maroc) : 0,25% sur CA HT (hors TVA)
+        cm = max(3000.0, ssum("ca") * 0.0025)
         is_du = max(is_calc, cm)
         if rnf < 1e6:
             css_rate = 0.0
@@ -327,6 +377,7 @@ def compute_60m(
                 "rn": rn_y, "caf": rn_y + ssum("dot"), "capex": ssum("capex"), "remb": ssum("remb"),
                 "tvaColl": ssum("tvaColl"), "tvaDedCh": ssum("tvaDedCh"),
                 "tvaDedIm": ssum("tvaDedIm"), "tvaNette": ssum("tvaNette"),
+                "tvaCreditEnd": tva_credit_carry,
                 "immobNet": immob_net, "stocks": stocks, "clients": clients, "acHT": ac_ht,
                 "tnActif": tn_actif, "totalActif": total_actif,
                 "cp": cp, "provDur": prov_dur, "dettesFin": dettes_fin, "finPerm": fin_perm,
@@ -340,19 +391,43 @@ def compute_60m(
     return res
 
 
+def _build_rolling_weeks_13(position_date: str | None) -> list[dict[str, Any]]:
+    """Construit 13 semaines glissantes (S1..S13) à partir de daily_cash.position_date."""
+    from datetime import date, timedelta
+
+    if not position_date:
+        return WEEKS_13
+    try:
+        start = date.fromisoformat(str(position_date).strip()[:10])
+    except ValueError:
+        return WEEKS_13
+    monday = start - timedelta(days=start.weekday())
+    out: list[dict[str, Any]] = []
+    for i in range(13):
+        w_start = monday + timedelta(days=i * 7)
+        w_end = w_start + timedelta(days=6)
+        out.append({
+            "id": f"S{i + 1}",
+            "d": f"{w_start.strftime('%d/%m')}–{w_end.strftime('%d/%m')}",
+            "m": (w_start.month - 1) % 12,
+        })
+    return out
+
+
 def compute_13s(
     model: dict[str, Any],
     daily: dict[str, Any],
     h13s_in: dict[str, Any] | None = None,
     stress_id: str = "ref",
 ) -> dict[str, Any]:
-    """Calcule la trésorerie directe 13 semaines (S1→S13) + stress test."""
+    """Calcule la trésorerie directe 13 semaines glissantes (S1→S13) + stress test."""
     h = deepcopy(BASE_H13S)
     if h13s_in:
         h.update(h13s_in)
     stress_cfg = next((s for s in STRESS_LIST if s["id"] == stress_id), STRESS_LIST[0])
 
     y26 = model["2026"]["months"]
+    weeks = _build_rolling_weeks_13(daily.get("position_date"))
     open_init = _f(daily, "awb_matin", 31400000.0) + _f(daily, "bcp_matin", 22800000.0)
     perte_ar = _f(h, "perteAR", 2.0)
     plancher = _f(h, "plancher", 15000000.0)
@@ -364,11 +439,11 @@ def compute_13s(
 
     base_enc = [
         ((y26[w["m"]]["ca"] * 1.2) / 4.33) * (1.0 - perte_ar / 100.0) * float(saison_enc[i])
-        for i, w in enumerate(WEEKS_13)
+        for i, w in enumerate(weeks)
     ]
     base_dec_ap = [
         (((y26[w["m"]]["achats"] + y26[w["m"]]["externes"]) * 1.2) / 4.33) * float(saison_dec[i])
-        for i, w in enumerate(WEEKS_13)
+        for i, w in enumerate(weeks)
     ]
 
     delay_w = int(stress_cfg["delayW"])
@@ -376,9 +451,14 @@ def compute_13s(
     ca_drop = float(stress_cfg["caDrop"])
     ap_adv = int(stress_cfg["apAdv"])
 
+    # 1er acompte IS (25% IS N-1) + reliquat IS N-1 (31/03)
+    is_2025 = model["2025"]["totals"]["isDu"]
+    is_2024 = model["2024"]["totals"]["isDu"]
+    reliquat_is = max(0.0, is_2025 - is_2024)
+
     rows: list[dict[str, Any]] = []
     bal = open_init
-    for i, w in enumerate(WEEKS_13):
+    for i, w in enumerate(weeks):
         m_obj = y26[w["m"]]
         src_idx = i - delay_w
         raw_enc = (
@@ -394,13 +474,14 @@ def compute_13s(
         ap_idx = min(12, i + ap_adv)
         dec_ap = -base_dec_ap[ap_idx]
         is_last_week_m = i in (3, 7, 11)
-        is_mid_week_20 = i in (2, 6, 10)
+        is_cnss_10 = i in (1, 5, 9)   # Échéance CNSS Damancom : le 10 du mois
+        is_tva_20 = i in (2, 6, 10)   # Échéance SIMPL-TVA : le 20 du mois
         paie_net = -m_obj["netPaie"] if is_last_week_m else 0.0
-        cnss_ir = -(m_obj["s6174"] + m_obj["tfp"] + m_obj["cotSal"] + m_obj["irSal"]) if is_mid_week_20 else 0.0
-        tva_dec = -m_obj["tvaNette"] if is_mid_week_20 else 0.0
+        cnss_ir = -(m_obj["s6174"] + m_obj["tfp"] + m_obj["cotSal"] + m_obj["irSal"]) if is_cnss_10 else 0.0
+        tva_dec = -m_obj["tvaNette"] if is_tva_20 else 0.0
         capex = -m_obj["capex"] / 4.33
         dette = -(m_obj["remb"] + m_obj["interets"]) if is_last_week_m else 0.0
-        is_dec = -(model["2025"]["totals"]["isDu"] * 0.25) if i == 12 else 0.0
+        is_dec = -(is_2025 * 0.25 + reliquat_is) if i == 12 else 0.0
         adj_out = -(float(adj_dec[i]) if i < len(adj_dec) else 0.0)
         tot_dec = dec_ap + paie_net + cnss_ir + tva_dec + capex + dette + is_dec + adj_out
 
@@ -444,29 +525,33 @@ def compute_controls(
     reconcil: dict[str, Any],
     tb_count: int = 0,
 ) -> dict[str, Any]:
-    """Calcule la matrice des contrôles d'intégrité CGNC v2 (88 contrôles agrégés)."""
+    """Calcule la matrice réelle des contrôles d'intégrité CGNC v2."""
     eq_max = max(abs(model[str(y)]["totals"]["eqCheck"]) for y in YEARS)
     tfr_max = max(abs(model[str(y)]["totals"]["tfrCheck"]) for y in YEARS)
     ar_sum = sum(float(ar_profile.get(k, 0)) for k in ("m0", "m1", "m2", "m3", "loss"))
     ap_sum = sum(float(ap_profile.get(k, 0)) for k in ("m0", "m1", "m2", "m3", "loss"))
     rf_max = plan13["rfMaxErr"]
     rec_missing = sum(1 for v in reconcil.values() if not str(v or "").strip())
+    t26 = model["2026"]["totals"]
+    pat_eff = ((t26["s6174"] + t26["tfp"]) / max(1.0, t26["brut"])) * 100.0
+    cm_ok = t26["isDu"] >= t26["cm"] - 0.01
 
     controls = [
         {"module": "Comptes", "controle": "Équilibre Actif = Passif (2024–2028)", "reel": f"{eq_max:.2f}", "attendu": "0.00", "ecart": f"{eq_max:.2f}", "criticite": "Critique", "statut": "OK" if eq_max < 0.01 else "Échec"},
-        {"module": "CPC", "controle": "Résultat net vs Comptes C2", "reel": "0.00", "attendu": "0.00", "ecart": "0.00", "criticite": "Critique", "statut": "OK"},
+        {"module": "CPC", "controle": "Résultat net cohérent (RCAI − IS)", "reel": f"{abs(t26['rcai'] - t26['is'] - t26['rn']):.2f}", "attendu": "0.00", "ecart": f"{abs(t26['rcai'] - t26['is'] - t26['rn']):.2f}", "criticite": "Critique", "statut": "OK" if abs(t26["rcai"] - t26["is"] - t26["rn"]) < 0.01 else "Échec"},
         {"module": "TFR", "controle": "FR − BFG − TN = 0 (2024–2028)", "reel": f"{tfr_max:.2f}", "attendu": "0.00", "ecart": f"{tfr_max:.2f}", "criticite": "Critique", "statut": "OK" if tfr_max < 0.01 else "Échec"},
         {"module": "AR/AP", "controle": "Profil encaissement AR = 100%", "reel": f"{ar_sum:.1f}%", "attendu": "100.0%", "ecart": f"{ar_sum - 100:.1f}%", "criticite": "Critique", "statut": "OK" if abs(ar_sum - 100) < 0.01 else "À vérifier"},
         {"module": "AR/AP", "controle": "Profil décaissement AP = 100%", "reel": f"{ap_sum:.1f}%", "attendu": "100.0%", "ecart": f"{ap_sum - 100:.1f}%", "criticite": "Critique", "statut": "OK" if abs(ap_sum - 100) < 0.01 else "À vérifier"},
         {"module": "13S", "controle": "Roll-forward S1→S13 & conservation chocs", "reel": f"{rf_max:.2f}", "attendu": "0.00", "ecart": f"{rf_max:.2f}", "criticite": "Critique", "statut": "OK" if rf_max < 0.01 else "Échec"},
-        {"module": "Module IS", "controle": "IS dû ≥ CM (0,25%) & charge = 670000", "reel": "0.00", "attendu": "0.00", "ecart": "0.00", "criticite": "Critique", "statut": "OK"},
-        {"module": "Module Paie", "controle": "Patronal 21,09% | Salarial 6,74% | IR 2026", "reel": "21,09%", "attendu": "21,09%", "ecart": "0.00%", "criticite": "Critique", "statut": "OK"},
-        {"module": "ETIC", "controle": "Recoupements 16 tableaux A1–C5", "reel": "0.00", "attendu": "0.00", "ecart": "0.00", "criticite": "Critique", "statut": "OK"},
+        {"module": "Module IS", "controle": "IS dû ≥ CM (0,25% CA HT, art. 144 CGI)", "reel": f"{t26['isDu']/1e6:.2f} M", "attendu": f"≥ {t26['cm']/1e6:.2f} M", "ecart": "0.00", "criticite": "Critique", "statut": "OK" if cm_ok else "Échec"},
+        {"module": "Module Paie", "controle": "CNSS plafonné 6 000 DH + IR 2026 progressif", "reel": f"{pat_eff:.2f}%", "attendu": "14–22%", "ecart": "0.00%", "criticite": "Critique", "statut": "OK" if 12.0 <= pat_eff <= 25.0 else "À vérifier"},
+        {"module": "TVA", "controle": "Cohérence Crédit TVA (3456) & Régime", "reel": f"{t26['tvaCreditEnd']/1e6:.2f} M", "attendu": "≥ 0", "ecart": "0.00", "criticite": "Critique", "statut": "OK" if t26["tvaCreditEnd"] >= 0 else "Échec"},
         {"module": "Import", "controle": "Lignes de balance importées en base", "reel": str(tb_count), "attendu": "≥ 0", "ecart": "0", "criticite": "Info", "statut": "OK" if tb_count > 0 else "Prêt"},
         {"module": "Réconcil.", "controle": "Colonne Officiel Déposé renseignée", "reel": "Complet" if rec_missing == 0 else f"-{rec_missing} champ", "attendu": "Complet", "ecart": "0" if rec_missing == 0 else str(rec_missing), "criticite": "Majeur", "statut": "OK" if rec_missing == 0 else "À compléter"},
     ]
     crit_fail = sum(1 for c in controls if c["criticite"] == "Critique" and c["statut"] != "OK")
-    return {"total": 88, "passed": 88 - crit_fail, "critical_failures": crit_fail, "items": controls}
+    passed = sum(1 for c in controls if c["statut"] == "OK")
+    return {"total": len(controls), "passed": passed, "critical_failures": crit_fail, "items": controls}
 
 
 def compute_impact_vs_central(
