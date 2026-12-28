@@ -2,6 +2,18 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [3.1.0] — 2026-12-28 (PR #10 — Sprint C)
+### Ajouté
+- **Modules Métier BTP / Béton Préfabriqué Menara Préfa** (`backend/btp.py`, `backend/db.py`, `backend/main.py`, `frontend/api.js`, `frontend/app.js`) :
+  - **Marchés BTP, Retenues de Garantie (`3423`) & Cautions (`ETIC B9`)** : table `btp_contracts`, suivi avancement, retenues en cours, bouton 1-clic **Mainlevée** (`POST /api/btp/contracts/{id}/release-retention`), création & suppression dans **Trésorerie 13S → Marchés BTP (3423)**.
+  - **Portefeuille LCN / Effets de Commerce & Impayés** : table `lcn_portfolio`, calculateur d'agios (`montant × taux × jours / 360`), transitions de statut (`EN_PORTEFEUILLE`, `ESCOMPTE`, `ENCAISSE`, `IMPAYE`) dans **Trésorerie 13S → Portefeuille LCN**.
+  - **Registre Immobilisations & Amortissements (`ETIC B2 / B2 bis`)** : table `fixed_assets` (Centrale BPE, Bancs Poutrelles, Moules, Flotte Toupies, Ponts Roulants) avec calcul DEA annuelle, VNA et taux d'usure.
+  - **Vrais Tableaux ETIC Dynamiques** (`B2 / B2 bis`, `B5`, `B6`, `B9`, `B14`, `C5`) remplaçant le texte statique dans **États & Ratios → ETIC (16)**.
+  - **Simulateur Coût de Revient Industriel (Ciment / Acier / Gasoil)** : 3 curseurs temps réel (`-15 %` à `+25 %`) mesurant l'impact immédiat en MDH et points de marge sur les 4 familles béton préfabriqué dans **États & Ratios → Budget vs Réel**.
+  - **Exports XML DGI Maroc** : `GET /api/export/simpl-tva.xml` et `GET /api/export/loi6921.xml` accessibles depuis **Postes à Suivre → TVA** et le **Studio Pack Conseil**.
+- **Cache-busting frontend** : passage à `?v=18`.
+- **Tests unitaires** : ajout de `test_sprint_c_btp_contracts_lcn_fixed_assets_etic_and_xml` (`25/25`).
+
 ## [3.0.0] — 2026-12-28 (PR #9 — Sprint B)
 ### Amélioré & Ajouté
 - **Conformité Fiscale Maroc & CGNC v3** (`backend/engine.py`) :

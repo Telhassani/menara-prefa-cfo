@@ -575,6 +575,50 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
             rate_pct REAL NOT NULL DEFAULT 5.4,
             updated_at TEXT NOT NULL
         );
+
+        CREATE TABLE IF NOT EXISTS btp_contracts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code_marche TEXT NOT NULL,
+            client TEXT NOT NULL,
+            projet TEXT NOT NULL,
+            montant_ht REAL NOT NULL DEFAULT 0,
+            avancement_pct REAL NOT NULL DEFAULT 0,
+            retenue_pct REAL NOT NULL DEFAULT 10,
+            retenue_mad REAL NOT NULL DEFAULT 0,
+            caution_type TEXT NOT NULL DEFAULT 'Caution Définitive AWB',
+            caution_mad REAL NOT NULL DEFAULT 0,
+            date_reception_def TEXT NOT NULL DEFAULT '',
+            statut TEXT NOT NULL DEFAULT 'EN_COURS' CHECK(statut IN ('EN_COURS','RECEPTION_PROVISOIRE','MAINLEVEE')),
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS lcn_portfolio (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            ref_effet TEXT NOT NULL,
+            tireur TEXT NOT NULL,
+            banque TEXT NOT NULL DEFAULT 'AWB',
+            montant_mad REAL NOT NULL DEFAULT 0,
+            echeance TEXT NOT NULL DEFAULT '',
+            taux_escompte_pct REAL NOT NULL DEFAULT 5.25,
+            jours_escompte INTEGER NOT NULL DEFAULT 45,
+            agios_mad REAL NOT NULL DEFAULT 0,
+            statut TEXT NOT NULL DEFAULT 'EN_PORTEFEUILLE' CHECK(statut IN ('EN_PORTEFEUILLE','ESCOMPTE','ENCAISSE','IMPAYE')),
+            updated_at TEXT NOT NULL
+        );
+
+        CREATE TABLE IF NOT EXISTS fixed_assets (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            code_cgnc TEXT NOT NULL DEFAULT '2332',
+            designation TEXT NOT NULL,
+            categorie TEXT NOT NULL DEFAULT 'Matériel & outillage',
+            valeur_brute REAL NOT NULL DEFAULT 0,
+            date_acquisition TEXT NOT NULL DEFAULT '',
+            duree_ans INTEGER NOT NULL DEFAULT 10,
+            cumul_amort REAL NOT NULL DEFAULT 0,
+            dea_annuelle REAL NOT NULL DEFAULT 0,
+            vna REAL NOT NULL DEFAULT 0,
+            updated_at TEXT NOT NULL
+        );
         """
     )
 
@@ -612,6 +656,8 @@ def _ensure_schema_migrations(conn: sqlite3.Connection, prune_files: bool = True
                 ("BCP", "Banque Centrale Populaire", "514102", 4000000.0, 20000000.0, 6000000.0, 15000000.0, 9200000.0, 5.45, ts_bf),
             ],
         )
+    from backend.btp import seed_sprint_c_if_empty
+    seed_sprint_c_if_empty(conn, now_iso())
 
     cs_cols = {r["name"] for r in conn.execute("PRAGMA table_info(copilot_settings)").fetchall()}
     for col_name, col_def in (
@@ -1197,6 +1243,9 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         created_by=user["full_name"],
     )
     business_tables = (
+        "btp_contracts",
+        "lcn_portfolio",
+        "fixed_assets",
         "bank_facilities",
         "aged_balances",
         "analytics_families",
@@ -1235,6 +1284,8 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
                 ("BCP", "Banque Centrale Populaire", "514102", 4000000.0, 20000000.0, 6000000.0, 15000000.0, 9200000.0, 5.45, ts_bf),
             ],
         )
+        from backend.btp import seed_sprint_c_if_empty
+        seed_sprint_c_if_empty(conn, ts_bf)
         log_audit(
             conn,
             user,

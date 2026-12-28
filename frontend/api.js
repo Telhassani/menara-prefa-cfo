@@ -270,4 +270,28 @@ export const api = {
   deleteRasVendor(id, stressId = 'ref') {
     return this.request(`/api/ras-vendors/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
   },
+  createBtpContract(payload, stressId = 'ref') {
+    return this.request(`/api/btp/contracts?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
+  releaseBtpRetention(id, stressId = 'ref') {
+    return this.request(`/api/btp/contracts/${id}/release-retention?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST' });
+  },
+  deleteBtpContract(id, stressId = 'ref') {
+    return this.request(`/api/btp/contracts/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
+  createLcn(payload, stressId = 'ref') {
+    return this.request(`/api/lcn?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
+  updateLcnStatus(id, statut, stressId = 'ref') {
+    return this.request(`/api/lcn/${id}/status?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: { statut } });
+  },
+  deleteLcn(id, stressId = 'ref') {
+    return this.request(`/api/lcn/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
+  createFixedAsset(payload, stressId = 'ref') {
+    return this.request(`/api/assets?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
+  deleteFixedAsset(id, stressId = 'ref') {
+    return this.request(`/api/assets/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
 };

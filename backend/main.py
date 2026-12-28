@@ -525,6 +525,14 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
     aged_rows = [dict(r) for r in conn.execute("SELECT * FROM aged_balances ORDER BY side ASC, total_mad DESC").fetchall()]
     fam_rows = [dict(r) for r in conn.execute("SELECT * FROM analytics_families WHERE fiscal_year = 2026 ORDER BY id ASC").fetchall()]
     bank_facilities = [dict(r) for r in conn.execute("SELECT * FROM bank_facilities ORDER BY id ASC").fetchall()]
+    btp_contracts = [dict(r) for r in conn.execute("SELECT * FROM btp_contracts ORDER BY id ASC").fetchall()]
+    lcn_portfolio = [dict(r) for r in conn.execute("SELECT * FROM lcn_portfolio ORDER BY id ASC").fetchall()]
+    fixed_assets = [dict(r) for r in conn.execute("SELECT * FROM fixed_assets ORDER BY id ASC").fetchall()]
+    from backend.btp import compute_assets_summary, compute_btp_summary, compute_dynamic_etic, compute_lcn_summary
+    btp_summary = compute_btp_summary(btp_contracts)
+    lcn_summary = compute_lcn_summary(lcn_portfolio)
+    assets_summary = compute_assets_summary(fixed_assets)
+    etic_tables = compute_dynamic_etic(model["2026"], btp_contracts, fixed_assets, bank_facilities, active_sc["pilotes"])
     erp_aged_summary = compute_aged_summary(aged_rows, model["2026"])
     erp_analytics_families = compute_families_analytics(fam_rows)
     erp_keys = (
@@ -564,6 +572,13 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "bank_13s_actuals": bank_13s_actuals,
         "bank_facilities": bank_facilities,
         "bank_test_kit": BANK_TEST_KIT_SPECS,
+        "btp_contracts": btp_contracts,
+        "btp_summary": btp_summary,
+        "lcn_portfolio": lcn_portfolio,
+        "lcn_summary": lcn_summary,
+        "fixed_assets": fixed_assets,
+        "assets_summary": assets_summary,
+        "etic_tables": etic_tables,
         "vault_documents": vault_docs,
         "vault_quota": vault_quota,
         "vault_test_kit": VAULT_TEST_KIT_SPECS,
@@ -586,7 +601,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.0.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.1.0"}
 
 
 @app.post("/api/auth/login")
@@ -2882,6 +2897,236 @@ def delete_ras_vendor_api(
         conn.execute("DELETE FROM ras_vendors WHERE id = ?", (vendor_id,))
         log_audit(conn, user, "DELETE_RAS_VENDOR", "TVA", {"vendor_id": vendor_id})
         return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+# ---------------------------------------------------------------------------
+# Sprint C : Marchés BTP (3423), Portefeuille LCN, Immobilisations & XML SIMPL
+# ---------------------------------------------------------------------------
+class BtpContractReq(BaseModel):
+    code_marche: str
+    client: str
+    projet: str
+    montant_ht: float
+    avancement_pct: float = 50.0
+    retenue_pct: float = 10.0
+    caution_type: str = "Caution Définitive AWB"
+    caution_mad: float = 0.0
+    date_reception_def: str = "2027-06-30"
+
+
+class LcnCreateReq(BaseModel):
+    ref_effet: str
+    tireur: str
+    banque: str = "AWB"
+    montant_mad: float
+    echeance: str
+    taux_escompte_pct: float = 5.25
+    jours_escompte: int = 45
+    statut: str = "EN_PORTEFEUILLE"
+
+
+class LcnStatusReq(BaseModel):
+    statut: str
+
+
+class FixedAssetReq(BaseModel):
+    code_cgnc: str = "2332"
+    designation: str
+    categorie: str = "Matériel & outillage"
+    valeur_brute: float
+    date_acquisition: str = "2026-01-15"
+    duree_ans: int = 10
+    cumul_amort: float = 0.0
+
+
+@app.post("/api/btp/contracts")
+def create_btp_contract_api(
+    req: BtpContractReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    code = (req.code_marche or "").strip()[:32]
+    client = (req.client or "").strip()[:100]
+    projet = (req.projet or "").strip()[:160]
+    if not code or not client or req.montant_ht <= 0:
+        raise HTTPException(status_code=400, detail="Code marché, client et montant HT (> 0) obligatoires.")
+    av = min(100.0, max(0.0, float(req.avancement_pct)))
+    ret_pct = min(20.0, max(0.0, float(req.retenue_pct)))
+    ret_mad = round(float(req.montant_ht) * (av / 100.0) * (ret_pct / 100.0), 2)
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO btp_contracts(
+                code_marche, client, projet, montant_ht, avancement_pct,
+                retenue_pct, retenue_mad, caution_type, caution_mad,
+                date_reception_def, statut, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                code, client, projet, float(req.montant_ht), av, ret_pct, ret_mad,
+                (req.caution_type or "Caution Définitive AWB").strip()[:80],
+                max(0.0, float(req.caution_mad)), (req.date_reception_def or "").strip()[:20],
+                "EN_COURS", now_iso(),
+            ),
+        )
+        log_audit(conn, user, "CREATE_BTP_CONTRACT", "BTP", {"code_marche": code, "client": client})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/btp/contracts/{contract_id}/release-retention")
+def release_btp_retention_api(
+    contract_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        row = conn.execute("SELECT * FROM btp_contracts WHERE id = ?", (contract_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Marché BTP introuvable.")
+        conn.execute(
+            "UPDATE btp_contracts SET statut = 'MAINLEVEE', retenue_mad = 0, caution_mad = 0, updated_at = ? WHERE id = ?",
+            (now_iso(), contract_id),
+        )
+        log_audit(conn, user, "RELEASE_BTP_RETENTION", "BTP", {"contract_id": contract_id, "code_marche": row["code_marche"]})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.delete("/api/btp/contracts/{contract_id}")
+def delete_btp_contract_api(
+    contract_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM btp_contracts WHERE id = ?", (contract_id,))
+        log_audit(conn, user, "DELETE_BTP_CONTRACT", "BTP", {"contract_id": contract_id})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/lcn")
+def create_lcn_api(
+    req: LcnCreateReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    ref = (req.ref_effet or "").strip()[:40]
+    tireur = (req.tireur or "").strip()[:100]
+    if not ref or not tireur or req.montant_mad <= 0:
+        raise HTTPException(status_code=400, detail="Référence effet, tireur et montant (> 0) obligatoires.")
+    statut = req.statut if req.statut in ("EN_PORTEFEUILLE", "ESCOMPTE", "ENCAISSE", "IMPAYE") else "EN_PORTEFEUILLE"
+    jours = max(1, min(365, int(req.jours_escompte)))
+    taux = max(0.0, float(req.taux_escompte_pct))
+    agios = round(float(req.montant_mad) * (taux / 100.0) * jours / 360.0, 2)
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO lcn_portfolio(
+                ref_effet, tireur, banque, montant_mad, echeance,
+                taux_escompte_pct, jours_escompte, agios_mad, statut, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            (ref, tireur, (req.banque or "AWB").strip().upper()[:12], float(req.montant_mad), (req.echeance or "").strip()[:20], taux, jours, agios, statut, now_iso()),
+        )
+        log_audit(conn, user, "CREATE_LCN", "TRESORERIE", {"ref_effet": ref, "montant_mad": req.montant_mad})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/lcn/{lcn_id}/status")
+def update_lcn_status_api(
+    lcn_id: int,
+    req: LcnStatusReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    if req.statut not in ("EN_PORTEFEUILLE", "ESCOMPTE", "ENCAISSE", "IMPAYE"):
+        raise HTTPException(status_code=400, detail="Statut LCN invalide.")
+    with get_conn() as conn:
+        row = conn.execute("SELECT id FROM lcn_portfolio WHERE id = ?", (lcn_id,)).fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="Effet LCN introuvable.")
+        conn.execute("UPDATE lcn_portfolio SET statut = ?, updated_at = ? WHERE id = ?", (req.statut, now_iso(), lcn_id))
+        log_audit(conn, user, "UPDATE_LCN_STATUS", "TRESORERIE", {"lcn_id": lcn_id, "statut": req.statut})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.delete("/api/lcn/{lcn_id}")
+def delete_lcn_api(
+    lcn_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM lcn_portfolio WHERE id = ?", (lcn_id,))
+        log_audit(conn, user, "DELETE_LCN", "TRESORERIE", {"lcn_id": lcn_id})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/assets")
+def create_fixed_asset_api(
+    req: FixedAssetReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    des = (req.designation or "").strip()[:140]
+    if not des or req.valeur_brute <= 0:
+        raise HTTPException(status_code=400, detail="Désignation et valeur brute (> 0) obligatoires.")
+    duree = max(1, min(50, int(req.duree_ans)))
+    brut = float(req.valeur_brute)
+    cumul = min(brut, max(0.0, float(req.cumul_amort)))
+    dea = round(brut / duree, 2)
+    vna = round(max(0.0, brut - cumul), 2)
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO fixed_assets(
+                code_cgnc, designation, categorie, valeur_brute,
+                date_acquisition, duree_ans, cumul_amort, dea_annuelle, vna, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            ((req.code_cgnc or "2332").strip()[:12], des, (req.categorie or "Matériel & outillage").strip()[:60], brut, (req.date_acquisition or "").strip()[:20], duree, cumul, dea, vna, now_iso()),
+        )
+        log_audit(conn, user, "CREATE_FIXED_ASSET", "IMMOBILISATIONS", {"designation": des, "valeur_brute": brut})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.delete("/api/assets/{asset_id}")
+def delete_fixed_asset_api(
+    asset_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM fixed_assets WHERE id = ?", (asset_id,))
+        log_audit(conn, user, "DELETE_FIXED_ASSET", "IMMOBILISATIONS", {"asset_id": asset_id})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.get("/api/export/simpl-tva.xml")
+def export_simpl_tva_xml_api(user: dict[str, Any] = Depends(get_current_user)) -> Response:
+    from backend.btp import build_simpl_tva_xml
+
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user)
+    xml_bytes = build_simpl_tva_xml(ws, year=2026)
+    return Response(
+        content=xml_bytes,
+        media_type="application/xml; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_SIMPL_TVA_2026.xml"'},
+    )
+
+
+@app.get("/api/export/loi6921.xml")
+def export_loi6921_xml_api(user: dict[str, Any] = Depends(get_current_user)) -> Response:
+    from backend.btp import build_loi6921_xml
+
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user)
+    xml_bytes = build_loi6921_xml(ws)
+    return Response(
+        content=xml_bytes,
+        media_type="application/xml; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_Loi6921_2026.xml"'},
+    )
 
 
 # Monter le Frontend SPA sur /

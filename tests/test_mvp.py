@@ -1413,6 +1413,75 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         self.assertEqual(len(ctx["precast_families_aggregates"]), 4)
         self.assertGreaterEqual(ctx["banking_aggregates"]["facilities_count"], 2)
 
+    def test_sprint_c_btp_contracts_lcn_fixed_assets_etic_and_xml(self) -> None:
+        """PR #10 (Sprint C) : Marchés BTP 3423 + Mainlevée, LCN + Agios, Immobilisations + DEA, ETIC dynamiques & XML DGI."""
+        import xml.etree.ElementTree as ET
+        from backend.main import (
+            BtpContractReq,
+            FixedAssetReq,
+            LcnCreateReq,
+            LcnStatusReq,
+            create_btp_contract_api,
+            create_fixed_asset_api,
+            create_lcn_api,
+            delete_btp_contract_api,
+            delete_fixed_asset_api,
+            delete_lcn_api,
+            export_loi6921_xml_api,
+            export_simpl_tva_xml_api,
+            release_btp_retention_api,
+            update_lcn_status_api,
+        )
+
+        # 1) Marché BTP + Retenue 3423 + Mainlevée 1-clic
+        ws_btp = create_btp_contract_api(
+            BtpContractReq(code_marche="MP-2026-99", client="Bymaro", projet="Tramway Marrakech", montant_ht=20_000_000.0, avancement_pct=50.0, retenue_pct=10.0, caution_mad=1_000_000.0),
+            user=self.daf,
+        )
+        c = next(x for x in ws_btp["btp_contracts"] if x["code_marche"] == "MP-2026-99")
+        self.assertAlmostEqual(c["retenue_mad"], 1_000_000.0, places=2)
+        ws_rel = release_btp_retention_api(c["id"], user=self.daf)
+        c_rel = next(x for x in ws_rel["btp_contracts"] if x["id"] == c["id"])
+        self.assertEqual(c_rel["statut"], "MAINLEVEE")
+        self.assertEqual(c_rel["retenue_mad"], 0.0)
+        delete_btp_contract_api(c["id"], user=self.daf)
+
+        # 2) Portefeuille LCN + calcul agios (montant * taux * jours / 360) + changement statut
+        ws_lcn = create_lcn_api(
+            LcnCreateReq(ref_effet="LCN-TEST-01", tireur="SGTM Maroc", banque="AWB", montant_mad=3_600_000.0, echeance="2026-09-30", taux_escompte_pct=6.0, jours_escompte=60),
+            user=self.daf,
+        )
+        ef = next(x for x in ws_lcn["lcn_portfolio"] if x["ref_effet"] == "LCN-TEST-01")
+        self.assertAlmostEqual(ef["agios_mad"], 36_000.0, places=2)
+        ws_st = update_lcn_status_api(ef["id"], LcnStatusReq(statut="ESCOMPTE"), user=self.daf)
+        self.assertEqual(next(x for x in ws_st["lcn_portfolio"] if x["id"] == ef["id"])["statut"], "ESCOMPTE")
+        delete_lcn_api(ef["id"], user=self.daf)
+
+        # 3) Immobilisations + DEA + tableaux ETIC dynamiques (B2, B5, B6, B9, B14, C5)
+        ws_ast = create_fixed_asset_api(
+            FixedAssetReq(code_cgnc="2332", designation="Presse Vibrante Test", valeur_brute=10_000_000.0, duree_ans=10, cumul_amort=2_000_000.0),
+            user=self.daf,
+        )
+        ast = next(x for x in ws_ast["fixed_assets"] if x["designation"] == "Presse Vibrante Test")
+        self.assertAlmostEqual(ast["dea_annuelle"], 1_000_000.0, places=2)
+        self.assertAlmostEqual(ast["vna"], 8_000_000.0, places=2)
+        for etic_key in ("B2", "B5", "B6", "B9", "B14", "C5"):
+            self.assertIn(etic_key, ws_ast["etic_tables"])
+            self.assertGreater(len(ws_ast["etic_tables"][etic_key]["rows"]), 0)
+        delete_fixed_asset_api(ast["id"], user=self.daf)
+
+        # 4) Exports XML SIMPL-TVA et Loi 69-21 bien formés
+        xml_tva = export_simpl_tva_xml_api(user=self.daf)
+        self.assertEqual(xml_tva.status_code, 200)
+        root_tva = ET.fromstring(xml_tva.body)
+        self.assertEqual(root_tva.tag, "DeclarationTVA")
+        self.assertEqual(len(root_tva.findall(".//Periode")), 12)
+
+        xml_l69 = export_loi6921_xml_api(user=self.daf)
+        self.assertEqual(xml_l69.status_code, 200)
+        root_l69 = ET.fromstring(xml_l69.body)
+        self.assertEqual(root_l69.tag, "DeclarationDelaisPaiement")
+
 
 if __name__ == "__main__":
     unittest.main()
