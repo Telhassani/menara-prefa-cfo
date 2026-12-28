@@ -1,16 +1,14 @@
-// Client REST API avec jeton d'authentification RBAC
+// Client REST API — authentification par cookie HttpOnly (aucun token stocké dans localStorage)
 export const api = {
   getToken() {
-    return localStorage.getItem('menara_auth_token') || '';
+    try { localStorage.removeItem('menara_auth_token'); } catch (_) {}
+    return '';
   },
-  setToken(t) {
-    if (t) localStorage.setItem('menara_auth_token', t);
-    else localStorage.removeItem('menara_auth_token');
+  setToken() {
+    try { localStorage.removeItem('menara_auth_token'); } catch (_) {}
   },
   async request(path, opts = {}) {
     const headers = { ...(opts.headers || {}) };
-    const token = this.getToken();
-    if (token) headers['X-Auth-Token'] = token;
     if (opts.body && !(opts.body instanceof FormData) && !headers['Content-Type']) {
       headers['Content-Type'] = 'application/json';
     }

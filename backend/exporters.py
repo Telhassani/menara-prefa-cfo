@@ -416,14 +416,16 @@ def build_default_executive_summary(ws: dict[str, Any]) -> str:
     unpaid69 = [w for w in ws.get("week_schedule", []) if w.get("is_loi69") and not w.get("is_paid")]
     exp69 = sum(float(w.get("montant") or 0.0) for w in unpaid69)
     closed_cnt = sum(1 for c in ws.get("monthly_closes", []) if c.get("status") == "CLOSED")
+    ca_var_s = f"{ca_var:+.1f}".replace(".", ",")
+    ebe_pct_s = f"{r26['margeEBE']:.1f}".replace(".", ",")
 
     lines = [
-        f"• Trajectoire {sc_name} 2026P : CA HT de {_mdh_fr(t26['ca'])} ({ca_var:+.1f} % vs 2025R), EBE de {_mdh_fr(t26['ebe'])} (marge {r26['margeEBE']:.1f} %) et Résultat Net de {_mdh_fr(t26['rn'])}.",
+        f"• Trajectoire {sc_name} 2026P : CA HT de {_mdh_fr(t26['ca'])} ({ca_var_s} % vs 2025R), EBE de {_mdh_fr(t26['ebe'])} (marge {ebe_pct_s} %) et Résultat Net de {_mdh_fr(t26['rn'])}.",
         f"• Trésorerie 13 Semaines : point bas à {_mdh_fr(p13_ref['lowCash'])} ({p13_ref['lowWeek']}) et clôture S13 à {_mdh_fr(p13_ref['closeEnd'])}, sécurisés par les lignes AWB / BCP ({_mdh_fr(ws['active_scenario']['h13s'].get('ligneBancaire', 45e6))}).",
         f"• Conformité Maroc (LF 50-25 & Loi 69-21) : RNF 2026P à {_mdh_fr(t26['rnf'])} (taux IS {int(t26['tauxIS'] * 100)} %), {len(unpaid69)} facture(s) Loi 69-21 ouverte(s) S1 ({_mdh_fr(exp69)}).",
         f"• Gouvernance & priorités : {closed_cnt}/12 clôtures mensuelles figées, DSO à {round(r26['dso'])} j / CCC à {round(r26['ccc'])} j — priorité au recouvrement BTP et au rapprochement quotidien AWB/BCP.",
     ]
-    return "\n".join(lines).replace(".", ",")
+    return "\n".join(lines)
 
 
 def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
@@ -499,9 +501,9 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
     syn_rows = [
         ("Chiffre d'affaires HT (712)", "=CPC!C4", "=CPC!D4", "=IF(B4=0,0,(C4-B4)/B4)", "CPC", fmt_mad, fmt_pct),
         ("Valeur Ajoutée (VA)", "=CPC!C7", "=CPC!D7", "=IF(B5=0,0,(C5-B5)/B5)", "CPC", fmt_mad, fmt_pct),
-        ("Excédent Brut d'Exploitation (EBE)", "=CPC!C9", "=CPC!D9", "=IF(B6=0,0,(C6-B6)/B6)", "CPC", fmt_mad, fmt_pct),
+        ("Excédent Brut d'Exploitation (EBE)", "=CPC!C10", "=CPC!D10", "=IF(B6=0,0,(C6-B6)/B6)", "CPC", fmt_mad, fmt_pct),
         ("Marge EBE (%)", "=Ratios!C4", "=Ratios!D4", "=C7-B7", "Ratios", fmt_pct, fmt_pct),
-        ("Résultat Net (RN)", "=CPC!C14", "=CPC!D14", "=IF(B8=0,0,(C8-B8)/B8)", "CPC", fmt_mad, fmt_pct),
+        ("Résultat Net (RN)", "=CPC!C15", "=CPC!D15", "=IF(B8=0,0,(C8-B8)/B8)", "CPC", fmt_mad, fmt_pct),
         ("Total Actif Net", "=Bilan!C8", "=Bilan!D8", "=IF(B9=0,0,(C9-B9)/B9)", "Bilan", fmt_mad, fmt_pct),
         ("Capitaux Propres (Cl. 11)", "=Bilan!C10", "=Bilan!D10", "=IF(B10=0,0,(C10-B10)/B10)", "Bilan", fmt_mad, fmt_pct),
         ("Trésorerie Nette (TFR)", "='ESG & TFR'!C6", "='ESG & TFR'!D6", "=C11-B11", "ESG & TFR", fmt_mad, fmt_mad),
@@ -522,7 +524,7 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
                 c.alignment = Alignment(horizontal="right")
     _autofit(ws_syn)
 
-    # 2) Onglet CPC (avec formules VA, EBE, EBIT, RN et Cumul 5 ans)
+    # 2) Onglet CPC (avec formules VA, EBE incluant 616 Impôts & Taxes, EBIT, RN et Cumul 5 ans)
     ws_cpc = wb.create_sheet("CPC")
     _style_sheet(ws_cpc, f"COMPTE DE PRODUITS ET CHARGES (CPC CGNC — {sc_name} · MAD)", ["Poste CPC"] + yr_headers + ["Cumul 5 ans"])
     cpc_spec = [
@@ -530,30 +532,31 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
         (5, "612 · Achats consommés matières", lambda t: t["achats"], False),
         (6, "613/614 · Autres charges externes", lambda t: t["externes"], False),
         (7, "VALEUR AJOUTÉE (VA)", "FORMULA_VA", True),
-        (8, "617 · Charges de personnel", lambda t: t["personnel"], False),
-        (9, "EXCÉDENT BRUT D'EXPLOITATION (EBE)", "FORMULA_EBE", True),
-        (10, "619 · Dotations aux amortissements (DEA)", lambda t: max(0.0, t["ebe"] - t["rex"]), False),
-        (11, "RÉSULTAT D'EXPLOITATION (EBIT)", "FORMULA_EBIT", True),
-        (12, "631 · Charges financières nettes", lambda t: max(0.0, t["rex"] - t["rn"] - t["is"]), False),
-        (13, "670 · Impôts sur les résultats (IS + CSS)", lambda t: t["is"], False),
-        (14, "RÉSULTAT NET DE L'EXERCICE", "FORMULA_RN", True),
+        (8, "616 · Impôts et taxes", lambda t: t["impotsTax"], False),
+        (9, "617 · Charges de personnel", lambda t: t["personnel"], False),
+        (10, "EXCÉDENT BRUT D'EXPLOITATION (EBE)", "FORMULA_EBE", True),
+        (11, "619 · Dotations aux amortissements (DEA)", lambda t: max(0.0, t["ebe"] - t["rex"]), False),
+        (12, "RÉSULTAT D'EXPLOITATION (EBIT)", "FORMULA_EBIT", True),
+        (13, "631 · Charges financières nettes", lambda t: max(0.0, t["rex"] - t["rn"] - t["is"]), False),
+        (14, "670 · Impôts sur les résultats (IS + CSS)", lambda t: t["is"], False),
+        (15, "RÉSULTAT NET DE L'EXERCICE", "FORMULA_RN", True),
     ]
     for r_idx, lbl, getter, is_tot in cpc_spec:
         c0 = ws_cpc.cell(row=r_idx, column=1, value=lbl)
         c0.font = bold_font if is_tot else reg_font
         c0.border = border
         if is_tot:
-            c0.fill = tot_fill if r_idx in (9, 14) else sub_fill
+            c0.fill = tot_fill if r_idx in (10, 15) else sub_fill
         for yi, y in enumerate(YEARS, start=2):
             col_l = get_column_letter(yi)
             if getter == "FORMULA_VA":
                 val: Any = f"={col_l}4-{col_l}5-{col_l}6"
             elif getter == "FORMULA_EBE":
-                val = f"={col_l}7-{col_l}8"
+                val = f"={col_l}7-{col_l}8-{col_l}9"
             elif getter == "FORMULA_EBIT":
-                val = f"={col_l}9-{col_l}10"
+                val = f"={col_l}10-{col_l}11"
             elif getter == "FORMULA_RN":
-                val = f"={col_l}11-{col_l}12-{col_l}13"
+                val = f"={col_l}12-{col_l}13-{col_l}14"
             else:
                 val = round(float(getter(model[str(y)]["totals"])), 2)
             cell = ws_cpc.cell(row=r_idx, column=yi, value=val)
@@ -562,7 +565,7 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
             cell.border = border
             cell.alignment = Alignment(horizontal="right")
             if is_tot:
-                cell.fill = tot_fill if r_idx in (9, 14) else sub_fill
+                cell.fill = tot_fill if r_idx in (10, 15) else sub_fill
         csum = ws_cpc.cell(row=r_idx, column=7, value=f"=SUM(B{r_idx}:F{r_idx})")
         csum.number_format = fmt_mad
         csum.font = bold_font
@@ -571,7 +574,7 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
         csum.fill = tot_fill if is_tot else sub_fill
     _autofit(ws_cpc)
 
-    # 3) Onglet Bilan (avec formules Total Actif, Total Passif, Écart)
+    # 3) Onglet Bilan (avec Provisions durables séparées du Passif Circulant pour exactitude FR/BFG/TN)
     ws_bil = wb.create_sheet("Bilan")
     _style_sheet(ws_bil, f"BILAN CGNC SYNTHÉTIQUE ({sc_name} · MAD)", ["Rubrique Bilan"] + yr_headers)
     bil_spec = [
@@ -582,17 +585,18 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
         (8, "TOTAL ACTIF NET", "SUM_ACTIF", True),
         (9, "PASSIF — Financement & Dettes", None, True),
         (10, "Capitaux Propres (Cl. 11)", lambda t: t["cp"], False),
-        (11, "Dettes de Financement (Cl. 14)", lambda t: t["dettesFin"], False),
-        (12, "Passif Circulant & Fournisseurs (Cl. 44)", lambda t: max(0.0, t["totalActif"] - t["cp"] - t["dettesFin"]), False),
-        (13, "TOTAL PASSIF", "SUM_PASSIF", True),
-        (14, "Contrôle Équilibre (Actif − Passif)", "DIFF_AP", True),
+        (11, "Provisions Durables (Cl. 15)", lambda t: t["provDur"], False),
+        (12, "Dettes de Financement (Cl. 14)", lambda t: t["dettesFin"], False),
+        (13, "Passif Circulant & Fournisseurs (Cl. 44)", lambda t: max(0.0, t["totalActif"] - t["cp"] - t["provDur"] - t["dettesFin"]), False),
+        (14, "TOTAL PASSIF", "SUM_PASSIF", True),
+        (15, "Contrôle Équilibre (Actif − Passif)", "DIFF_AP", True),
     ]
     for r_idx, lbl, getter, is_tot in bil_spec:
         c0 = ws_bil.cell(row=r_idx, column=1, value=lbl)
         c0.font = sec_font if getter is None else (bold_font if is_tot else reg_font)
         c0.border = border
         if is_tot:
-            c0.fill = tot_fill if r_idx in (8, 13) else sub_fill
+            c0.fill = tot_fill if r_idx in (8, 14) else sub_fill
         if getter is None:
             continue
         for yi, y in enumerate(YEARS, start=2):
@@ -600,9 +604,9 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
             if getter == "SUM_ACTIF":
                 val = f"=SUM({col_l}4:{col_l}7)"
             elif getter == "SUM_PASSIF":
-                val = f"=SUM({col_l}10:{col_l}12)"
+                val = f"=SUM({col_l}10:{col_l}13)"
             elif getter == "DIFF_AP":
-                val = f"={col_l}8-{col_l}13"
+                val = f"={col_l}8-{col_l}14"
             else:
                 val = round(float(getter(model[str(y)]["totals"])), 2)
             cell = ws_bil.cell(row=r_idx, column=yi, value=val)
@@ -611,15 +615,15 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
             cell.border = border
             cell.alignment = Alignment(horizontal="right")
             if is_tot:
-                cell.fill = tot_fill if r_idx in (8, 13) else sub_fill
+                cell.fill = tot_fill if r_idx in (8, 14) else sub_fill
     _autofit(ws_bil)
 
     # 4) Onglet ESG & TFR
     ws_tfr = wb.create_sheet("ESG & TFR")
     _style_sheet(ws_tfr, "TABLEAU DE FINANCEMENT & ÉQUILIBRE FINANCIER (TFR · MAD)", ["Agrégat TFR"] + yr_headers)
     tfr_rows = [
-        (4, "Fonds de Roulement Fonctionnel (FR = CP + Dettes Fin − Immo Net)", lambda col: f"=Bilan!{col}10+Bilan!{col}11-Bilan!{col}4", False),
-        (5, "Besoin de Financement Global (BFG = Stocks + Clients − Passif Circ.)", lambda col: f"=Bilan!{col}5+Bilan!{col}6-Bilan!{col}12", False),
+        (4, "Fonds de Roulement Fonctionnel (FR = Financement Permanent − Immo Net)", lambda col: f"=Bilan!{col}10+Bilan!{col}11+Bilan!{col}12-Bilan!{col}4", False),
+        (5, "Besoin de Financement Global (BFG = Stocks + Clients − Passif Circ.)", lambda col: f"=Bilan!{col}5+Bilan!{col}6-Bilan!{col}13", False),
         (6, "Trésorerie Nette (TN = FR − BFG)", lambda col: f"={col}4-{col}5", True),
         (7, "Contrôle vs Bilan Trésorerie-Actif", lambda col: f"={col}6-Bilan!{col}7", False),
     ]
@@ -692,9 +696,9 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
     ws_rat = wb.create_sheet("Ratios")
     _style_sheet(ws_rat, f"RATIOS FINANCIERS & CYCLE BFR ({sc_name})", ["Ratio DAF"] + yr_headers)
     rat_spec = [
-        (4, "Marge EBE (%)", lambda col, y: f"=IF(CPC!{col}4=0,0,CPC!{col}9/CPC!{col}4)", fmt_pct),
-        (5, "Marge Nette (%)", lambda col, y: f"=IF(CPC!{col}4=0,0,CPC!{col}14/CPC!{col}4)", fmt_pct),
-        (6, "ROE — Rentabilité Capitaux Propres (%)", lambda col, y: f"=IF(Bilan!{col}10=0,0,CPC!{col}14/Bilan!{col}10)", fmt_pct),
+        (4, "Marge EBE (%)", lambda col, y: f"=IF(CPC!{col}4=0,0,CPC!{col}10/CPC!{col}4)", fmt_pct),
+        (5, "Marge Nette (%)", lambda col, y: f"=IF(CPC!{col}4=0,0,CPC!{col}15/CPC!{col}4)", fmt_pct),
+        (6, "ROE — Rentabilité Capitaux Propres (%)", lambda col, y: f"=IF(Bilan!{col}10=0,0,CPC!{col}15/Bilan!{col}10)", fmt_pct),
         (7, "ROCE (%)", lambda col, y: round(model[str(y)]["ratios"]["roce"] / 100.0, 4), fmt_pct),
         (8, "Levier Dette Nette / EBE (x)", lambda col, y: round(model[str(y)]["ratios"]["levier"], 2), fmt_x),
         (9, "DSO Clients (jours)", lambda col, y: round(model[str(y)]["ratios"]["dso"], 1), fmt_days),
@@ -715,7 +719,7 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
             cell.alignment = Alignment(horizontal="right")
     _autofit(ws_rat)
 
-    # 7) Onglet Postes à Suivre (TVA SIMPL & Paie/CNSS 2026)
+    # 7) Onglet Postes à Suivre (TVA SIMPL & Paie/CNSS 2026 — cellules vides si non reçu)
     ws_pos = wb.create_sheet("Postes à Suivre")
     _style_sheet(
         ws_pos,
@@ -728,10 +732,10 @@ def export_cgnc_xlsx(ws: dict[str, Any]) -> bytes:
         rv_paie = recu_paie[idx] if idx < len(recu_paie) else None
         ws_pos.cell(row=r_idx, column=1, value=MONTHS_FR[idx]).font = reg_font
         ws_pos.cell(row=r_idx, column=2, value=round(m_obj["tvaNette"], 2)).number_format = fmt_mad
-        ws_pos.cell(row=r_idx, column=3, value=round(rv_tva, 2) if rv_tva is not None else 0).number_format = fmt_mad
-        ws_pos.cell(row=r_idx, column=4, value=f"=C{r_idx}-B{r_idx}").number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=3, value=round(rv_tva, 2) if rv_tva is not None else None).number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=4, value=f'=IF(C{r_idx}="","",C{r_idx}-B{r_idx})').number_format = fmt_mad
         ws_pos.cell(row=r_idx, column=5, value=round(m_obj["brut"], 2)).number_format = fmt_mad
-        ws_pos.cell(row=r_idx, column=6, value=round(rv_paie, 2) if rv_paie is not None else 0).number_format = fmt_mad
+        ws_pos.cell(row=r_idx, column=6, value=round(rv_paie, 2) if rv_paie is not None else None).number_format = fmt_mad
         for ci in range(1, 7):
             ws_pos.cell(row=r_idx, column=ci).border = border
             if ci > 1:
@@ -1026,7 +1030,7 @@ def export_conseil_pptx(ws: dict[str, Any], executive_summary: str = "") -> byte
         "Avancement des Chantiers DAF",
         [
             f"• Clôtures mensuelles 2026 : {closed_cnt}/12 mois verrouillés et figés avec piste d'audit complète.",
-            f"• Contrôles d'intégrité CGNC v2 : {ctrls.get('ok', 0)}/{ctrls.get('total', 0)} contrôles validés (équilibre Bilan = {abs(t26['eqCheck']):.2f} DH).",
+            f"• Contrôles d'intégrité CGNC v2 : {ctrls.get('passed', 0)}/{ctrls.get('total', 0)} contrôles validés (équilibre Bilan = {abs(t26['eqCheck']):.2f} DH).",
             f"• Rapprochement bancaire AWB / BCP : {b_act.get('matched_count', 0)}/{b_act.get('total_count', 0)} mouvements rapprochés ({b_act.get('reconcil_rate', 0)} %).",
             "• Priorité 30 jours : accélérer l'encaissement des retenues de garantie BTP (3427) et solder les factures Loi 69-21 avant cut-off.",
         ],

@@ -42,13 +42,14 @@ if (!window.chartTip) {
       const d = store[id];
       const el = document.getElementById('chartTooltip');
       if (!d || !el) return;
+      const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
       el.innerHTML =
-        `<div class="font-bold mb-1.5" style="color:var(--foreground);">${d.title}</div>` +
+        `<div class="font-bold mb-1.5" style="color:var(--foreground);">${esc(d.title)}</div>` +
         d.rows.map(r =>
           `<div class="flex items-center justify-between gap-4 py-0.5">` +
           `<span class="inline-flex items-center gap-1.5" style="color:var(--muted-foreground);">` +
-          `${r.color ? `<span class="w-2 h-2 rounded-full shrink-0" style="background:${r.color};"></span>` : ''}${r.lbl}</span>` +
-          `<span class="font-mono font-semibold" style="color:var(--foreground);">${r.val}</span></div>`
+          `${r.color ? `<span class="w-2 h-2 rounded-full shrink-0" style="background:${esc(r.color)};"></span>` : ''}${esc(r.lbl)}</span>` +
+          `<span class="font-mono font-semibold" style="color:var(--foreground);">${esc(r.val)}</span></div>`
         ).join('');
       el.style.display = 'block';
       el.style.opacity = '1';
@@ -134,7 +135,7 @@ export function renderComboChartSVG(cols, fmtMoney, unit = 'MDH') {
     });
     return `<line id="${cId}" class="svg-crosshair" x1="${cx.toFixed(1)}" y1="${pT}" x2="${cx.toFixed(1)}" y2="${pT + plotH}" stroke="var(--primary)" stroke-dasharray="3 3" stroke-width="1.2"/>
             <rect class="svg-hit" x="${(pL + i * step).toFixed(1)}" y="${pT}" width="${step.toFixed(1)}" height="${plotH}" fill="transparent"
-              onmouseenter="window.chartTip.show(event,'${tId}')" onmousemove="window.chartTip.move(event)" onmouseleave="window.chartTip.hide('${cId}')"/>`;
+              onmouseenter="window.chartTip.show(event,'${tId}')" onclick="window.chartTip.show(event,'${tId}')" onmousemove="window.chartTip.move(event)" onmouseleave="window.chartTip.hide('${cId}')"/>`;
   }).join('');
 
   return `
@@ -144,7 +145,7 @@ export function renderComboChartSVG(cols, fmtMoney, unit = 'MDH') {
       <span class="inline-flex items-center gap-1.5"><span class="w-3.5 h-0.5 rounded" style="background:var(--chart-3);"></span>Marge EBE %</span>
       <span class="inline-flex items-center gap-1.5"><span class="w-3.5 border-t-2 border-dashed" style="border-color:var(--chart-4);"></span>Marge Nette %</span>
     </div>
-    <svg viewBox="0 0 ${W} ${H}" class="w-full h-auto block" role="img" aria-label="Graphique combiné CA, EBE et marges">
+    <svg viewBox="0 0 ${W} ${H}" class="w-full min-w-[540px] h-auto block" role="img" aria-label="Graphique combiné CA, EBE et marges">
       ${yBarTicks.map(t => {
         const y = pT + (1 - t / barTop) * plotH;
         const lbl = Math.round(t).toLocaleString('fr-FR');

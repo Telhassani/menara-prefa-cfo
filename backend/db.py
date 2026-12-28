@@ -108,7 +108,7 @@ def get_conn() -> Iterator[sqlite3.Connection]:
     conn = sqlite3.connect(str(db_path), timeout=15.0)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON;")
-    conn.execute("PRAGMA journal_mode = WAL;")
+    conn.execute("PRAGMA busy_timeout = 15000;")
     try:
         yield conn
         conn.commit()
@@ -124,6 +124,8 @@ def init_db() -> None:
     UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
     get_snapshots_dir().mkdir(parents=True, exist_ok=True)
     with get_conn() as conn:
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
         conn.executescript(
             """
             CREATE TABLE IF NOT EXISTS users (
@@ -1166,6 +1168,11 @@ def reset_to_demo_state(current_token: str | None, user: dict[str, Any]) -> dict
         "audit_logs",
     )
     with get_conn() as conn:
+        for row in conn.execute("SELECT stored_path FROM vault_documents").fetchall():
+            try:
+                Path(row["stored_path"]).unlink(missing_ok=True)
+            except OSError:
+                pass
         for tbl in business_tables:
             conn.execute(f"DELETE FROM {tbl}")
         _seed_if_empty(conn)

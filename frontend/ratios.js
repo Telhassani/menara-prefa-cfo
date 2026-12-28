@@ -2,7 +2,7 @@
  * Module Ratios par Catégorie (10/10 symétrique), Studio Comparateur & Tiroir d'Interprétation DAF
  * Menara Préfa Global — CGNC v2 · UI v2
  */
-import { niceTicks } from './charts.js?v=15';
+import { niceTicks } from './charts.js?v=16';
 
 export const YEARS = [2024, 2025, 2026, 2027, 2028];
 export const RATIO_SERIES_COLORS = ['var(--chart-1)', 'var(--chart-2)', 'var(--chart-3)', 'var(--chart-4)'];
@@ -318,7 +318,7 @@ function renderRatioTrajectorySVG(key, model, selectedYear, fmtPct, escAttr) {
   const vals = YEARS.map(yr => model[String(yr)].ratios[key]);
   const ticks = niceTicks(Math.min(...vals, m.targetNum) - 1.5, Math.max(...vals, m.targetNum) + 2, 3);
   const minV = ticks[0], maxV = ticks[ticks.length - 1];
-  const W = 460, H = 152, pL = 42, pR = 26, pT = 22, pB = 26;
+  const W = 460, H = 152, pL = 42, pR = 38, pT = 22, pB = 26;
   const cW = W - pL - pR, cH = H - pT - pB;
   const xAt = i => pL + (i / (YEARS.length - 1)) * cW;
   const yAt = v => pT + cH - ((v - minV) / Math.max(0.001, maxV - minV)) * cH;
@@ -416,7 +416,7 @@ export function renderRatioDetailDrawerContent(ui, fmtMoney, fmtPct, escAttr) {
       </button>
       ${isDaf ? `<button onclick="appActions.closeRatioDetail();appActions.openCopilotWithPrompt('Explique le ratio ${escAttr(m.label)} (${ui.selectedYear}) par rapport à sa cible (${escAttr(m.target)}), ses causes probables et un plan d’action concret DAF.', 'etats', 'Ratio : ${escAttr(m.label)}')" class="px-3 py-2 rounded-lg border tint-primary font-semibold hover:opacity-90">✦ Expliquer avec IA</button>` : ''}
     </div>
-    <button onclick="appActions.closeRatioDetail();appActions.openPilotesTab('${m.pilotesTab}')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold hover:opacity-92 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">
+    <button onclick="appActions.closeRatioDetail();appActions.openPilotesTab('${m.pilotesTab}')" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-semibold hover:opacity-90 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">
       <span>Simuler dans Pilotes</span>${ICO_ARROW_R}
     </button>`;
 }
@@ -764,7 +764,7 @@ export function renderRatiosModule(ui, fmtPct, escAttr) {
       </div>
       <div class="flex items-center gap-2">
         <a href="/api/export/cgnc.csv" class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--background)] hover:border-[var(--border)] text-xs font-semibold" style="color:var(--muted-foreground);">${ICO_DOWN} CSV</a>
-        <button onclick="appActions.setRatioViewMode('compare')" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold hover:opacity-92 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">Comparateur (${selected.length}) ${ICO_ARROW_R}</button>
+        <button onclick="appActions.setRatioViewMode('compare')" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg text-xs font-semibold hover:opacity-90 transition-opacity" style="background:var(--primary);color:var(--primary-foreground);">Comparateur (${selected.length}) ${ICO_ARROW_R}</button>
       </div>
     </div>` : '';
 
