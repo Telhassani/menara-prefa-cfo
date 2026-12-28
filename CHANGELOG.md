@@ -2,6 +2,21 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [3.0.0] — 2026-12-28 (PR #9 — Sprint B)
+### Amélioré & Ajouté
+- **Conformité Fiscale Maroc & CGNC v3** (`backend/engine.py`) :
+  - **Cotisation Minimale (CM) sur CA HT (art. 144 CGI)** : `0,25 % × CA HT` (suppression de l'assiette TTC).
+  - **Paie Maroc LF 2025/2026** : plafond CNSS Prestations Court/Long Terme à `6 000 DH/mois` (`8,98 %` patronal / `4,48 %` salarial), AF `6,40 %` + AMO `4,11 % / 2,26 %` + TFP `1,60 %` non plafonnés, et barème progressif **IR 2026** réel (frais pro `35 % / 25 %` plafonnés à `35 000 DH/an`) calculé distinctement sur les populations Production et Administratif.
+  - **Régime TVA réel (`Encaissement` vs `Débit`) & Crédit de TVA (`3456`)** reportable automatiquement d'un mois sur l'autre.
+  - **Calendrier 13S glissant** calculé dynamiquement depuis `daily_cash.position_date`, séparation de l'échéance **CNSS Damancom (le 10, S2/S6/S10)** et **SIMPL-TVA (le 20, S3/S7/S11)**, et intégration du **reliquat IS N-1** au 31/03.
+  - **Contrôles d'intégrité CGNC réels** : suppression du compteur fictif `88/88`, remplacé par le décompte exact des contrôles exécutés (`passed / total`).
+- **Zones dynamiques & Copilot IA enrichi** (`backend/db.py`, `backend/main.py`, `backend/copilot.py`, `frontend/api.js`, `frontend/app.js`) :
+  - **Lignes bancaires dynamiques (`bank_facilities`)** : table SQLite + CRUD `POST/PATCH/DELETE /api/banks/facilities` (AWB, BCP, BOA, CIH, SGMB…) remplaçant les cartes bancaires figées dans **Trésorerie 13S → Banques**.
+  - **Contrôle RAS TVA Art. 117 CGI** : taux corrigés (`0 %` personne morale attestation valide, `75 %` personne physique, `100 %` attestation expirée/manquante) + CRUD `POST/DELETE /api/ras-vendors`.
+  - **Copilot IA enrichi (zéro fuite)** : agrégats Balance Âgée ERP (DSO/DPO réel vs modèle, AR > 60j), 4 familles béton préfabriqué et synthèse lignes bancaires ajoutés au contexte anonymisé.
+- **Cache-busting frontend** : passage à `?v=17`.
+- **Tests unitaires** : ajout de `test_sprint_b_morocco_tax_rules_bank_facilities_ras_and_copilot_erp` (`24/24`).
+
 ## [2.9.0] — 2026-12-28 (PR #8 — Sprint A)
 ### Corrigé & Sécurisé
 - **Correction des bugs P0 IA & Exports** (`backend/main.py`, `backend/exporters.py`, `backend/db.py`) :

@@ -255,4 +255,19 @@ export const api = {
     fd.append('dataset', dataset || 'aged_balances');
     return this.request(`/api/erp/import-file?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: fd });
   },
+  createBankFacility(payload, stressId = 'ref') {
+    return this.request(`/api/banks/facilities?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
+  updateBankFacility(id, payload, stressId = 'ref') {
+    return this.request(`/api/banks/facilities/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'PATCH', body: payload });
+  },
+  deleteBankFacility(id, stressId = 'ref') {
+    return this.request(`/api/banks/facilities/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
+  createRasVendor(payload, stressId = 'ref') {
+    return this.request(`/api/ras-vendors?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
+  deleteRasVendor(id, stressId = 'ref') {
+    return this.request(`/api/ras-vendors/${id}?stress_id=${encodeURIComponent(stressId)}`, { method: 'DELETE' });
+  },
 };

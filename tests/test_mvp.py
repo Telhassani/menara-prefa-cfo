@@ -1342,6 +1342,77 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         with self.assertRaises(Exception):
             handler.redirect_request(None, None, 302, "Found", {}, "http://169.254.169.254/latest/meta-data/")
 
+    def test_sprint_b_morocco_tax_rules_bank_facilities_ras_and_copilot_erp(self) -> None:
+        """PR #9 (Sprint B) : CM HT, CNSS plafonné 6000 DH, IR 2026, Crédit TVA 3456, 13S glissant, Banques & RAS CRUD, Copilot ERP."""
+        from backend.copilot import build_anonymized_context
+        from backend.engine import BASE_PILOTES, compute_13s, compute_60m, compute_controls
+        from backend.main import (
+            BankFacilityReq,
+            RasVendorReq,
+            create_bank_facility_api,
+            create_ras_vendor_api,
+            delete_bank_facility_api,
+            delete_ras_vendor_api,
+            get_workspace,
+        )
+
+        # 1) CM sur CA HT (art. 144 CGI = 0.25% CA HT, pas TTC)
+        m_enc = compute_60m(BASE_PILOTES)
+        t26 = m_enc["2026"]["totals"]
+        self.assertAlmostEqual(t26["cm"], t26["ca"] * 0.0025, delta=1.0)
+
+        # 2) Plafond CNSS 6 000 DH : le taux patronal sur un salaire > 6000 DH est strictement inférieur à 19.49%
+        pat_rate_eff = t26["s6174"] / t26["brut"]
+        self.assertLess(pat_rate_eff, 0.1949)
+        self.assertGreater(pat_rate_eff, 0.13)
+
+        # 3) Régime TVA Encaissement vs Débit & report Crédit TVA (3456)
+        m_deb = compute_60m({**BASE_PILOTES, "tvaRegime": "Débit"})
+        self.assertNotAlmostEqual(m_enc["2026"]["months"][1]["tvaColl"], m_deb["2026"]["months"][1]["tvaColl"], delta=100.0)
+        m_cred = compute_60m({**BASE_PILOTES, "capexMensuel": 35_000_000.0})
+        self.assertGreater(m_cred["2026"]["months"][0]["tvaCreditOut"], 0.0)
+        self.assertAlmostEqual(m_cred["2026"]["months"][1]["tvaCreditIn"], m_cred["2026"]["months"][0]["tvaCreditOut"], delta=1.0)
+
+        # 4) 13S glissant depuis position_date + CNSS le 10 (S2) distincte de TVA le 20 (S3)
+        p13 = compute_13s(m_enc, {"awb_matin": 30e6, "bcp_matin": 20e6, "position_date": "2026-06-15"})
+        self.assertEqual(p13["rows"][0]["d"], "15/06–21/06")
+        self.assertLess(p13["rows"][1]["cnssIr"], 0.0)
+        self.assertEqual(p13["rows"][1]["tvaDec"], 0.0)
+        self.assertEqual(p13["rows"][2]["cnssIr"], 0.0)
+        self.assertLess(p13["rows"][2]["tvaDec"], 0.0)
+
+        # 5) Contrôles CGNC honnêtes (total == len(items), plus de faux 88)
+        ctrls = compute_controls(m_enc, p13, {"m0": 20, "m1": 50, "m2": 20, "m3": 8, "loss": 2}, {"m0": 25, "m1": 50, "m2": 20, "m3": 5, "loss": 0}, {"a": "1"})
+        self.assertEqual(ctrls["total"], len(ctrls["items"]))
+        self.assertNotEqual(ctrls["total"], 88)
+
+        # 6) CRUD Lignes bancaires dynamiques (BOA) + CRUD Prestataires RAS (0%)
+        ws_bf = create_bank_facility_api(
+            BankFacilityReq(bank_code="BOA", bank_name="Bank Of Africa", cgnc_code="514103", fc_cap=15e6, lcn_cap=12e6, rate_pct=5.5),
+            user=self.daf,
+        )
+        boa = next(b for b in ws_bf["bank_facilities"] if b["bank_code"] == "BOA")
+        self.assertEqual(boa["bank_name"], "Bank Of Africa")
+        ws_bf_del = delete_bank_facility_api(boa["id"], user=self.daf)
+        self.assertFalse(any(b["id"] == boa["id"] for b in ws_bf_del["bank_facilities"]))
+
+        ws_ras = create_ras_vendor_api(
+            RasVendorReq(name="Transport Atlas SARL", ice="001234567000089", attestation_status="Valide (< 6 mois)", ras_rate="0%"),
+            user=self.daf,
+        )
+        rv = next(v for v in ws_ras["ras_vendors"] if v["name"] == "Transport Atlas SARL")
+        self.assertEqual(rv["ras_rate"], "0%")
+        ws_ras_del = delete_ras_vendor_api(rv["id"], user=self.daf)
+        self.assertFalse(any(v["id"] == rv["id"] for v in ws_ras_del["ras_vendors"]))
+
+        # 7) Contexte Copilot enrichi ERP + Familles Béton + Banques (sans fuite de noms tiers)
+        ws_cur = get_workspace(stress_id="ref", user=self.daf)
+        ctx = build_anonymized_context(ws_cur, "treso")
+        self.assertIn("erp_aged_aggregates", ctx)
+        self.assertIn("precast_families_aggregates", ctx)
+        self.assertEqual(len(ctx["precast_families_aggregates"]), 4)
+        self.assertGreaterEqual(ctx["banking_aggregates"]["facilities_count"], 2)
+
 
 if __name__ == "__main__":
     unittest.main()

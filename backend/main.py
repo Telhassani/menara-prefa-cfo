@@ -524,6 +524,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 
     aged_rows = [dict(r) for r in conn.execute("SELECT * FROM aged_balances ORDER BY side ASC, total_mad DESC").fetchall()]
     fam_rows = [dict(r) for r in conn.execute("SELECT * FROM analytics_families WHERE fiscal_year = 2026 ORDER BY id ASC").fetchall()]
+    bank_facilities = [dict(r) for r in conn.execute("SELECT * FROM bank_facilities ORDER BY id ASC").fetchall()]
     erp_aged_summary = compute_aged_summary(aged_rows, model["2026"])
     erp_analytics_families = compute_families_analytics(fam_rows)
     erp_keys = (
@@ -561,6 +562,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
         "bank_transactions": bank_transactions,
         "bank_match_suggestions": {str(k): v for k, v in bank_match_suggestions.items()},
         "bank_13s_actuals": bank_13s_actuals,
+        "bank_facilities": bank_facilities,
         "bank_test_kit": BANK_TEST_KIT_SPECS,
         "vault_documents": vault_docs,
         "vault_quota": vault_quota,
@@ -584,7 +586,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "2.9.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.0.0"}
 
 
 @app.post("/api/auth/login")
@@ -2754,6 +2756,132 @@ async def erp_import_file_api(
         log_audit(conn, user, "ERP_FILE_IMPORT", "ERP", {"filename": filename, "dataset": ds, **counts})
         ws = _build_workspace_payload(conn, user, stress_id=stress_id)
     return {"dataset": ds, "ingested": counts, "workspace": ws}
+
+
+# ---------------------------------------------------------------------------
+# Sprint B : Lignes bancaires dynamiques (AWB/BCP/BOA/CIH...) & CRUD RAS (Art. 117 CGI)
+# ---------------------------------------------------------------------------
+class BankFacilityReq(BaseModel):
+    bank_code: str
+    bank_name: str
+    cgnc_code: str = "514100"
+    fc_used: float = 0.0
+    fc_cap: float = 0.0
+    lcn_used: float = 0.0
+    lcn_cap: float = 0.0
+    cautions: float = 0.0
+    rate_pct: float = 5.4
+
+
+class RasVendorReq(BaseModel):
+    name: str
+    ice: str
+    attestation_status: str
+    ras_rate: str = "0%"
+
+
+@app.post("/api/banks/facilities")
+def create_bank_facility_api(
+    req: BankFacilityReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    code = (req.bank_code or "").strip().upper()[:12]
+    name = (req.bank_name or "").strip()[:80]
+    if not code or not name:
+        raise HTTPException(status_code=400, detail="Code banque et nom de l'établissement obligatoires.")
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO bank_facilities(bank_code, bank_name, cgnc_code, fc_used, fc_cap, lcn_used, lcn_cap, cautions, rate_pct, updated_at)
+            VALUES (?,?,?,?,?,?,?,?,?,?)
+            """,
+            (
+                code, name, (req.cgnc_code or "514100").strip()[:12],
+                max(0.0, float(req.fc_used)), max(0.0, float(req.fc_cap)),
+                max(0.0, float(req.lcn_used)), max(0.0, float(req.lcn_cap)),
+                max(0.0, float(req.cautions)), max(0.0, float(req.rate_pct)), now_iso(),
+            ),
+        )
+        log_audit(conn, user, "CREATE_BANK_FACILITY", "BANQUES", {"bank_code": code, "bank_name": name})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.patch("/api/banks/facilities/{facility_id}")
+def update_bank_facility_api(
+    facility_id: int,
+    req: BankFacilityReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        cur = conn.execute("SELECT id FROM bank_facilities WHERE id = ?", (facility_id,)).fetchone()
+        if not cur:
+            raise HTTPException(status_code=404, detail="Ligne bancaire introuvable.")
+        conn.execute(
+            """
+            UPDATE bank_facilities
+            SET bank_code = ?, bank_name = ?, cgnc_code = ?, fc_used = ?, fc_cap = ?,
+                lcn_used = ?, lcn_cap = ?, cautions = ?, rate_pct = ?, updated_at = ?
+            WHERE id = ?
+            """,
+            (
+                (req.bank_code or "").strip().upper()[:12] or "BNK",
+                (req.bank_name or "").strip()[:80] or "Banque",
+                (req.cgnc_code or "514100").strip()[:12],
+                max(0.0, float(req.fc_used)), max(0.0, float(req.fc_cap)),
+                max(0.0, float(req.lcn_used)), max(0.0, float(req.lcn_cap)),
+                max(0.0, float(req.cautions)), max(0.0, float(req.rate_pct)),
+                now_iso(), facility_id,
+            ),
+        )
+        log_audit(conn, user, "UPDATE_BANK_FACILITY", "BANQUES", {"facility_id": facility_id})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.delete("/api/banks/facilities/{facility_id}")
+def delete_bank_facility_api(
+    facility_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_treasury_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM bank_facilities WHERE id = ?", (facility_id,))
+        log_audit(conn, user, "DELETE_BANK_FACILITY", "BANQUES", {"facility_id": facility_id})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.post("/api/ras-vendors")
+def create_ras_vendor_api(
+    req: RasVendorReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    name = (req.name or "").strip()[:100]
+    ice = (req.ice or "").strip()[:20]
+    att = (req.attestation_status or "").strip()[:80] or "À vérifier"
+    rate = req.ras_rate if req.ras_rate in ("0%", "75%", "100%") else "100%"
+    if not name or not ice:
+        raise HTTPException(status_code=400, detail="Nom du prestataire et ICE obligatoires.")
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO ras_vendors(name, ice, attestation_status, ras_rate) VALUES (?,?,?,?)",
+            (name, ice, att, rate),
+        )
+        log_audit(conn, user, "CREATE_RAS_VENDOR", "TVA", {"name": name, "ras_rate": rate})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.delete("/api/ras-vendors/{vendor_id}")
+def delete_ras_vendor_api(
+    vendor_id: int,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        conn.execute("DELETE FROM ras_vendors WHERE id = ?", (vendor_id,))
+        log_audit(conn, user, "DELETE_RAS_VENDOR", "TVA", {"vendor_id": vendor_id})
+        return _build_workspace_payload(conn, user, stress_id=stress_id)
 
 
 # Monter le Frontend SPA sur /
