@@ -1,13 +1,13 @@
-import { api } from './api.js?v=17';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=17';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=17';
+import { api } from './api.js?v=18';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG, renderTVAChartSVG } from './charts.js?v=18';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=18';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=17';
+} from './copilot.js?v=18';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -100,6 +100,9 @@ const ui = {
   vaultUseAi: false,
   erpAgedFilter: 'ALL',
   erpLastCreatedKey: null,
+  simCiment: 0,
+  simAcier: 0,
+  simGasoil: 0,
   ctrlFilter: 'Tous',
   lastImportReport: null,
   importStep: 1,
@@ -892,14 +895,112 @@ function renderEtats() {
     const r = (l, k, c = '') => `<tr class="${c}"><td class="py-2.5 px-4 whitespace-nowrap">${l}</td>${yCols.map(x => `<td class="py-2.5 px-3 text-right font-mono tabular ${x.yr === y ? 'font-semibold' : ''}">${fmtMoney(x.get(k))}</td>`).join('')}</tr>`;
     content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between gap-2 text-xs"><span class="font-bold text-[14px]">TFR — Synthèse des Masses (${ui.unit})</span><span class="font-mono font-bold" style="color:var(--success);">FR − BFG − TN = ${Math.abs(tY.tfrCheck) < 0.01 ? '0,00' : tY.tfrCheck.toFixed(2).replace('.', ',')} DH</span></div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[600px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Agrégat</th>${yCols.map(x => `<th class="py-2.5 px-3 text-right ${x.yr === y ? 'year-pill-focus' : ''}">${x.label}</th>`).join('')}</tr></thead><tbody>${r('Financement Permanent', 'finPerm')}${r('Actif Immobilisé Net', 'immobNet')}${r('FONDS DE ROULEMENT (FR)', 'fr', 'row-subtotal')}${r('Actif Circulant HT', 'acHT')}${r('Passif Circulant HT', 'passifCirc')}${r('BESOIN DE FINANCEMENT GLOBAL (BFG)', 'bfg', 'row-subtotal')}${r('TRÉSORERIE NETTE (FR − BFG)', 'tn', 'row-total')}</tbody></table></div></div>`;
   } else if (ui.etatsTab === 'etic') {
-    const list = [['A1', 'Méthodes d\'évaluation', 'Saisie'], ['A2', 'Dérogations', 'Saisie'], ['A3', 'Changements méthodes', 'Saisie'], ['B2', 'Immobilisations', 'Auto'], ['B2 bis', 'Amortissements', 'Auto'], ['B4', 'Provisions', 'Auto'], ['B5', 'Créances & B5 bis', 'Auto'], ['B6', 'Dettes & B6 bis', 'Auto'], ['B9', 'Sûretés & Cautions BTP', 'Saisie+Auto'], ['B11', 'Charges à répartir', 'Saisie'], ['B12', 'Détail CPC', 'Auto'], ['B14', 'Passage fiscal (IS)', 'Auto'], ['C1', 'Capital social', 'Saisie'], ['C2', 'Affectation résultats', 'Auto'], ['C3', 'Résultats 3 ans', 'Auto'], ['C5', 'Effectifs (Paie)', 'Auto']];
-    content = `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4"><div class="lg:col-span-7 grid grid-cols-2 sm:grid-cols-4 gap-2">${list.map(([c, t, ty]) => `<button onclick="appActions.setSubTab('eticCode','${c}')" class="text-left p-2.5 rounded-xl border text-xs transition-colors ${ui.eticCode === c ? 'tint-primary font-semibold' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--border)]'}"><div class="flex justify-between font-mono"><span>${c}</span><span class="opacity-70">${ty}</span></div><div class="mt-0.5 truncate">${t}</div></button>`).join('')}</div><div class="lg:col-span-5 surface-elevated rounded-2xl p-5 text-xs space-y-3"><div class="font-mono font-bold text-sm" style="color:var(--primary);">Tableau ETIC ${ui.eticCode}</div><p class="leading-relaxed" style="color:var(--muted-foreground);">Alimenté par le moteur serveur CGNC v2 (Bilan, CPC, IS B14, Paie C5). Contrôles d'intégrité à <strong>0,00 DH</strong>.</p><a href="${getPackHref()}" target="_blank" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[var(--card-border)] bg-[var(--card-subtle)] font-semibold hover:border-[var(--primary)]">${ICONS.fileOut} Ouvrir Pack Conseil</a></div></div>`;
+    const list = [['B2', 'Immobilisations & DEA', 'Auto'], ['B2 bis', 'Amortissements', 'Auto'], ['B5', 'Créances & 3423 BTP', 'Auto'], ['B6', 'Dettes & Emprunts', 'Auto'], ['B9', 'Cautions BTP', 'Auto'], ['B14', 'Passage fiscal IS', 'Auto'], ['C5', 'Effectifs (Paie)', 'Auto'], ['A1', 'Méthodes CGNC', 'Note']];
+    const etic = ui.ws.etic_tables || {};
+    const assets = ui.ws.fixed_assets || [];
+    const aSum = ui.ws.assets_summary || {};
+    const key = ui.eticCode === 'B2 bis' ? 'B2' : ui.eticCode;
+    const tbl = etic[key];
+    let eticBody = '';
+    if (key === 'B2' && tbl) {
+      eticBody = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="font-bold text-[14px]">${escHtml(tbl.titre)}</div>
+          ${!ro ? `<button onclick="appActions.openAddAssetModal()" class="inline-flex items-center gap-1 px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] text-xs font-semibold">${ICONS.plus} Ajouter immobilisation</button>` : ''}
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+          <div class="p-3 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">Valeur brute</div><div class="font-mono font-bold text-sm mt-0.5">${fmtMoney(aSum.valeur_brute_totale || 0, true)}</div></div>
+          <div class="p-3 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">Cumul amort.</div><div class="font-mono font-bold text-sm mt-0.5">${fmtMoney(aSum.cumul_amort_total || 0, true)}</div></div>
+          <div class="p-3 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">DEA annuelle</div><div class="font-mono font-bold text-sm mt-0.5" style="color:var(--primary);">${fmtMoney(aSum.dea_annuelle_totale || 0, true)}</div></div>
+          <div class="p-3 rounded-xl surface-subtle"><div style="color:var(--muted-foreground);">VNA nette (Usure ${aSum.taux_usure_pct || 0}%)</div><div class="font-mono font-bold text-sm mt-0.5" style="color:var(--success);">${fmtMoney(aSum.vna_totale || 0, true)}</div></div>
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[640px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-3 text-left">CGNC</th><th class="py-2 px-3 text-left">Immobilisation</th><th class="py-2 px-2.5 text-right">Brut</th><th class="py-2 px-2.5 text-right">Amort.</th><th class="py-2 px-2.5 text-right">DEA / an</th><th class="py-2 px-3 text-right">VNA</th><th class="py-2 px-2 text-right"></th></tr></thead>
+          <tbody>${assets.map(a => `<tr class="hover:bg-[var(--card-subtle)]"><td class="py-2 px-3 font-mono">${escHtml(a.code_cgnc)}</td><td class="py-2 px-3 font-medium">${escHtml(a.designation)} <span class="text-[11px]" style="color:var(--subtle-foreground);">(${a.duree_ans} ans)</span></td><td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(a.valeur_brute)}</td><td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(a.cumul_amort)}</td><td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(a.dea_annuelle)}</td><td class="py-2 px-3 text-right font-mono tabular font-semibold">${fmtMoney(a.vna)}</td><td class="py-2 px-2 text-right">${!ro ? `<button onclick="appActions.deleteFixedAsset(${a.id})" class="px-1.5 h-6 rounded border border-[var(--card-border)] hover:border-[var(--error)]">×</button>` : ''}</td></tr>`).join('')}</tbody>
+        </table></div>`;
+    } else if ((key === 'B5' || key === 'B6') && tbl) {
+      eticBody = `<div class="font-bold text-[14px]">${escHtml(tbl.titre)}</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[540px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-3 text-left">CGNC</th><th class="py-2 px-3 text-left">Rubrique</th><th class="py-2 px-3 text-right">Total (${ui.unit})</th><th class="py-2 px-3 text-right">&lt; 1 an</th><th class="py-2 px-3 text-right">&gt; 1 an</th></tr></thead>
+          <tbody>${(tbl.rows || []).map(r => `<tr><td class="py-2 px-3 font-mono">${escHtml(r.code)}</td><td class="py-2 px-3 font-medium">${escHtml(r.rubrique)}</td><td class="py-2 px-3 text-right font-mono tabular font-semibold">${fmtMoney(r.total)}</td><td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(r.moins_1_an)}</td><td class="py-2 px-3 text-right font-mono tabular">${fmtMoney(r.plus_1_an)}</td></tr>`).join('')}</tbody>
+        </table></div>`;
+    } else if (key === 'B9' && tbl) {
+      eticBody = `<div class="font-bold text-[14px]">${escHtml(tbl.titre)}</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[480px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-3 text-left">Engagement / Caution</th><th class="py-2 px-3 text-left">Référence</th><th class="py-2 px-3 text-right">Montant (${ui.unit})</th></tr></thead>
+          <tbody>${(tbl.rows || []).map(r => `<tr><td class="py-2 px-3 font-medium">${escHtml(r.nature)}</td><td class="py-2 px-3 font-mono text-[11px]" style="color:var(--muted-foreground);">${escHtml(r.reference)}</td><td class="py-2 px-3 text-right font-mono tabular font-semibold">${fmtMoney(r.montant)}</td></tr>`).join('')}</tbody>
+        </table></div>`;
+    } else if (key === 'B14' && tbl) {
+      eticBody = `<div class="font-bold text-[14px]">${escHtml(tbl.titre)}</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[440px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-3 text-left">Rubrique Passage Fiscal IS</th><th class="py-2 px-3 text-right">Montant 2026P (${ui.unit})</th></tr></thead>
+          <tbody>${(tbl.rows || []).map((r, idx) => `<tr class="${idx === 3 || idx === 6 ? 'row-subtotal' : ''}"><td class="py-2 px-3">${escHtml(r.rubrique)}</td><td class="py-2 px-3 text-right font-mono tabular font-semibold">${fmtMoney(r.montant)}</td></tr>`).join('')}</tbody>
+        </table></div>`;
+    } else if (key === 'C5' && tbl) {
+      eticBody = `<div class="font-bold text-[14px]">${escHtml(tbl.titre)}</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[440px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-3 text-left">Catégorie Personnel</th><th class="py-2 px-3 text-right">Effectif ETP</th><th class="py-2 px-3 text-right">Masse Brute 2026P (${ui.unit})</th></tr></thead>
+          <tbody>${(tbl.rows || []).map((r, idx) => `<tr class="${idx === 2 ? 'row-total' : ''}"><td class="py-2 px-3 font-medium">${escHtml(r.categorie)}</td><td class="py-2 px-3 text-right font-mono tabular">${r.effectif}</td><td class="py-2 px-3 text-right font-mono tabular font-semibold">${fmtMoney(r.masse_brut)}</td></tr>`).join('')}</tbody>
+        </table></div>`;
+    } else {
+      eticBody = `<div class="font-mono font-bold text-sm" style="color:var(--primary);">Tableau ETIC ${escHtml(ui.eticCode)} — Méthodes d'évaluation CGNC</div><p class="leading-relaxed" style="color:var(--muted-foreground);">Évaluation au coût historique (CGNC Maroc). Stocks valorisés au CMUP. Amortissements linéaires selon les durées d'usage industrielles (5 à 25 ans). Retenues de garantie BTP isolées en compte 3423.</p>`;
+    }
+    content = `<div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-4 grid grid-cols-2 gap-2 content-start">${list.map(([c, t, ty]) => `<button onclick="appActions.setSubTab('eticCode','${c}')" class="text-left p-2.5 rounded-xl border text-xs transition-colors ${ui.eticCode === c ? 'tint-primary font-semibold' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--border)]'}"><div class="flex justify-between font-mono"><span>${c}</span><span class="opacity-70">${ty}</span></div><div class="mt-0.5 truncate">${t}</div></button>`).join('')}</div>
+      <div class="lg:col-span-8 surface-elevated rounded-2xl p-4 sm:p-5 text-xs space-y-3.5">${eticBody}</div>
+    </div>`;
   } else if (ui.etatsTab === 'budget') {
     const b = ui.ws.active_scenario.budget_2026, t26 = model['2026'].totals;
     const rows = [['Chiffre d\'affaires HT', 'ca', t26.ca], ['Achats consommés (612)', 'mat', t26.achats], ['Charges externes (613/614)', 'ext', t26.externes], ['Charges personnel (617)', 'pers', t26.personnel], ['EBE / EBITDA', 'ebe', t26.ebe], ['Résultat net', 'rn', t26.rn], ['Trésorerie nette', 'tn', t26.tn]];
     const fam = ui.ws.erp_analytics_families || { items: [], totals: {} };
     const fItems = fam.items || [];
     const fTot = fam.totals || {};
+    const famWeights = {
+      'Poutrelles / Hourdis': { cim: 0.34, aci: 0.28, gas: 0.08 },
+      'Bordures / Pavés': { cim: 0.42, aci: 0.05, gas: 0.11 },
+      'Agglos': { cim: 0.46, aci: 0.02, gas: 0.10 },
+      'BPE (Béton Prêt à l\'Emploi)': { cim: 0.48, aci: 0.00, gas: 0.14 },
+    };
+    let simDeltaTot = 0;
+    const simRowsHtml = fItems.map(f => {
+      const w = famWeights[f.family] || { cim: 0.40, aci: 0.12, gas: 0.10 };
+      const deltaCout = Number(f.cout_reel || 0) * (w.cim * (ui.simCiment / 100) + w.aci * (ui.simAcier / 100) + w.gas * (ui.simGasoil / 100));
+      simDeltaTot += deltaCout;
+      const newMarge = Number(f.marge_reel || 0) - deltaCout;
+      const newPct = f.ca_reel > 0 ? (newMarge / f.ca_reel) * 100 : 0;
+      const diffPts = newPct - Number(f.marge_pct_reel || 0);
+      return `<tr class="hover:bg-[var(--card-subtle)]">
+        <td class="py-2 px-4 font-semibold">${escHtml(f.family)}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(f.marge_reel)}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular" style="color:${deltaCout > 0 ? 'var(--error)' : deltaCout < 0 ? 'var(--success)' : 'var(--muted-foreground)'};">${deltaCout >= 0 ? '−' : '+'}${fmtMoney(Math.abs(deltaCout))}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular font-bold">${fmtMoney(newMarge)}</td>
+        <td class="py-2 px-4 text-right font-mono tabular font-bold" style="color:${diffPts < -0.5 ? 'var(--error)' : diffPts > 0.5 ? 'var(--success)' : 'var(--foreground)'};">${newPct.toFixed(1).replace('.', ',')} % <span class="text-[11px] font-normal">(${diffPts >= 0 ? '+' : '−'}${Math.abs(diffPts).toFixed(1).replace('.', ',')} pts)</span></td>
+      </tr>`;
+    }).join('');
+    const simHtml = fItems.length ? `
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs mt-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[14px] font-bold">Simulateur Coût de Revient Industriel — Ciment / Acier / Gasoil</h2>
+            <p class="mt-0.5" style="color:var(--muted-foreground);">Impact temps réel d'une variation des intrants sur la marge brute des 4 familles béton préfabriqué</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="px-2.5 py-1 rounded-full border font-mono font-bold ${simDeltaTot > 0 ? 'tint-error' : simDeltaTot < 0 ? 'tint-success' : 'tint-neutral'}">Impact Marge : ${simDeltaTot >= 0 ? '−' : '+'}${fmtMoney(Math.abs(simDeltaTot), true)}</span>
+            ${(ui.simCiment || ui.simAcier || ui.simGasoil) ? `<button onclick="appActions.resetMatSim()" class="px-2.5 h-7 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Reset 0 %</button>` : ''}
+          </div>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+          ${[['simCiment', 'Ciment & Granulats (61211)', ui.simCiment], ['simAcier', 'Acier Armatures (61212)', ui.simAcier], ['simGasoil', 'Gasoil & Transport (6241)', ui.simGasoil]].map(([k, lbl, val]) => `
+            <div class="p-3 rounded-xl surface-subtle space-y-1.5">
+              <div class="flex justify-between font-semibold"><span>${lbl}</span><span class="font-mono" style="color:${val > 0 ? 'var(--error)' : val < 0 ? 'var(--success)' : 'var(--primary)'};">${val > 0 ? '+' : ''}${val} %</span></div>
+              <input type="range" min="-15" max="25" step="1" value="${val}" class="studio-range" oninput="appActions.setMatSim('${k}',this.value)" />
+            </div>`).join('')}
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[600px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-4 text-left">Famille Béton</th><th class="py-2 px-2.5 text-right">Marge Actuelle</th><th class="py-2 px-2.5 text-right">Impact Intrants</th><th class="py-2 px-2.5 text-right">Marge Simulée</th><th class="py-2 px-4 text-right">Taux Simulé</th></tr></thead>
+          <tbody>${simRowsHtml}</tbody>
+        </table></div>
+      </div>` : '';
     const famHtml = fItems.length ? `
       <div class="surface-elevated rounded-2xl overflow-hidden mt-4">
         <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap justify-between items-center gap-2 text-xs">
@@ -941,7 +1042,7 @@ function renderEtats() {
           </tbody>
         </table></div>
       </div>` : '';
-    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Budget 2026 vs Modèle Actif (MAD)</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[620px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Rubrique</th><th class="py-2.5 px-3 text-right">Modèle 2026P</th><th class="py-2.5 px-3 text-right">Budget Validé (MAD)</th><th class="py-2.5 px-3 text-right">Écart (${ui.unit})</th><th class="py-2.5 px-4 text-right">Écart %</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const bv = Number(b[k] || 0); const d = mod - bv; const pct = bv ? (d / bv) * 100 : 0; return `<tr class="hover:bg-[var(--card-subtle)]"><td class="py-2.5 px-4 font-medium">${l}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(mod)}</td><td class="py-1.5 px-2 text-right"><div class="editable-chip" style="width:142px;"><input ${ro} class="fin-num-input" type="text" inputmode="numeric" value="${fmtPlainInt(bv)}" onchange="appActions.updateBudget('${k}',this.value)" /><span class="edit-ico">${ICONS.edit}</span></div></td><td class="py-2.5 px-3 text-right font-mono tabular font-semibold">${fmtMoney(d)}</td><td class="py-2.5 px-4 text-right font-mono tabular" style="color:${Math.abs(pct) > 10 ? 'var(--warning)' : 'var(--foreground)'};">${fmtSignedPct(pct)}</td></tr>`; }).join('')}</tbody></table></div></div>${famHtml}`;
+    content = `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] text-[14px] font-bold">Budget 2026 vs Modèle Actif (MAD)</div><div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[620px]"><thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-4 text-left">Rubrique</th><th class="py-2.5 px-3 text-right">Modèle 2026P</th><th class="py-2.5 px-3 text-right">Budget Validé (MAD)</th><th class="py-2.5 px-3 text-right">Écart (${ui.unit})</th><th class="py-2.5 px-4 text-right">Écart %</th></tr></thead><tbody>${rows.map(([l, k, mod]) => { const bv = Number(b[k] || 0); const d = mod - bv; const pct = bv ? (d / bv) * 100 : 0; return `<tr class="hover:bg-[var(--card-subtle)]"><td class="py-2.5 px-4 font-medium">${l}</td><td class="py-2.5 px-3 text-right font-mono tabular">${fmtMoney(mod)}</td><td class="py-1.5 px-2 text-right"><div class="editable-chip" style="width:142px;"><input ${ro} class="fin-num-input" type="text" inputmode="numeric" value="${fmtPlainInt(bv)}" onchange="appActions.updateBudget('${k}',this.value)" /><span class="edit-ico">${ICONS.edit}</span></div></td><td class="py-2.5 px-3 text-right font-mono tabular font-semibold">${fmtMoney(d)}</td><td class="py-2.5 px-4 text-right font-mono tabular" style="color:${Math.abs(pct) > 10 ? 'var(--warning)' : 'var(--foreground)'};">${fmtSignedPct(pct)}</td></tr>`; }).join('')}</tbody></table></div></div>${famHtml}${simHtml}`;
   } else if (ui.etatsTab === 'cloture') {
     content = renderClotureMensuelle();
   } else {
@@ -1060,7 +1161,7 @@ function renderTreso() {
       ].map(([l, v, s, cls]) => `<div class="surface-elevated rounded-2xl p-4"><div class="text-xs font-semibold" style="color:var(--muted-foreground);">${l}</div><div class="text-[22px] sm:text-[24px] font-bold font-mono tabular mt-1 leading-tight">${v}</div><div class="inline-flex mt-2 px-2 py-0.5 rounded-full border text-xs font-semibold ${cls}">${s}</div></div>`).join('')}
     </div>`;
 
-  const tabs = underlineTabs([['plan13s', 'Plan Direct 13S'], ['banques', 'Banques (AWB & BCP)'], ['arap', 'Balance Âgée AR / AP']], ui.tresoTab, 'tresoTab');
+  const tabs = underlineTabs([['plan13s', 'Plan Direct 13S'], ['banques', 'Banques (AWB & BCP)'], ['btp', 'Marchés BTP (3423)'], ['lcn', 'Portefeuille LCN'], ['arap', 'Balance Âgée AR / AP']], ui.tresoTab, 'tresoTab');
   const tLine = (lbl, key, cls = '') => {
     const tot = key === 'open' ? rs[0].open : key === 'close' ? rs[12].close : (key === 'liqDisp' || key === 'margePlancher') ? Math.min(...rs.map(x => x[key])) : rs.reduce((a, x) => a + x[key], 0);
     return `<tr class="${cls || 'hover:bg-[var(--card-subtle)]'}"><td class="sticky-col ${cls || 'bg-[var(--card)]'} py-2 px-3 whitespace-nowrap">${lbl}</td>${rs.map(w => `<td class="py-2 px-2 text-right font-mono tabular whitespace-nowrap" style="${w[key] < 0 ? 'color:var(--error);' : ''}">${fmtMoney(w[key])}</td>`).join('')}<td class="py-2 px-2.5 text-right font-mono tabular font-semibold bg-[var(--card-subtle)] whitespace-nowrap">${fmtMoney(tot)}</td></tr>`;
@@ -1318,7 +1419,79 @@ function renderTreso() {
       </div>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">${[['ar_profile', 'Profil Encaissement AR (%)', ar, arSum], ['ap_profile', 'Profil Décaissement AP (%)', ap, apSum]].map(([who, title, obj, sum]) => `<div class="surface-elevated rounded-2xl overflow-hidden"><div class="px-4 py-2.5 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex justify-between text-xs"><span class="font-bold">${title}</span><span class="font-mono font-bold" style="color:${Math.abs(sum - 100) < 0.01 ? 'var(--success)' : 'var(--error)'};">Total = ${sum} %</span></div><table class="w-full exec-table border-collapse"><tbody>${[['m0', 'M (échéance)'], ['m1', 'M+1 (+30 j)'], ['m2', 'M+2 (+60 j)'], ['m3', 'M+3 (+90 j)'], ['loss', 'Perte / écart']].map(([k, l]) => `<tr><td class="py-2 px-4">${l}</td><td class="py-1 px-4 text-right"><div class="editable-chip py-0.5 px-1.5" style="width:92px;"><input ${ro} class="fin-num-input" type="number" value="${obj[k]}" onchange="appActions.updateProfile('${who}','${k}',this.value)" /></div></td></tr>`).join('')}</tbody></table></div>`).join('')}</div>`;
   }
-  return `<div class="flex flex-wrap items-end justify-between gap-2"><div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Graphique synchronisé à 2 bandes (Solde + Flux nets), 5 Stress Tests et lignes AWB / BCP</p></div>${aiBtn('Diagnostiquer 13S IA', 'Diagnostique ma trésorerie 13 semaines (Référence vs Stress combiné), identifie le point bas et propose un plan d’action cash.', 'treso', 'Trésorerie 13S')}</div>${kpis}${tabs}${content}`;
+  if (ui.tresoTab === 'btp') {
+    const contracts = ui.ws.btp_contracts || [];
+    const bs = ui.ws.btp_summary || {};
+    content = `
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3.5 text-xs">
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">Carnet Marchés BTP HT (${bs.active_count || 0} actifs)</div><div class="text-xl font-mono font-bold mt-1">${fmtMoney(bs.total_marches_ht || 0, true)}</div></div>
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">Retenues de Garantie en cours (CGNC 3423)</div><div class="text-xl font-mono font-bold mt-1" style="color:var(--warning);">${fmtMoney(bs.total_retenues_3423 || 0, true)}</div></div>
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">Cautions Bancaires Engagées (ETIC B9)</div><div class="text-xl font-mono font-bold mt-1" style="color:var(--primary);">${fmtMoney(bs.total_cautions_b9 || 0, true)}</div></div>
+      </div>
+      <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-[14px]">Suivi Marchés BTP, Retenues de Garantie (3423) &amp; Mainlevées</span>
+          ${!ro ? `<button onclick="appActions.openAddBtpContractModal()" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.plus} Nouveau marché BTP</button>` : ''}
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[780px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-3 text-left">Marché</th><th class="py-2.5 px-3 text-left">Client &amp; Projet</th><th class="py-2.5 px-2.5 text-right">Montant HT</th><th class="py-2.5 px-2 text-center">Avanc.</th><th class="py-2.5 px-2.5 text-right">Retenue 3423</th><th class="py-2.5 px-2.5 text-right">Caution B9</th><th class="py-2.5 px-2.5 text-center">Statut</th><th class="py-2.5 px-3 text-right">Actions</th></tr></thead>
+          <tbody>${contracts.map(c => {
+            const stCls = c.statut === 'MAINLEVEE' ? 'tint-success' : c.statut === 'RECEPTION_PROVISOIRE' ? 'tint-warning' : 'tint-primary';
+            return `<tr class="hover:bg-[var(--card-subtle)]">
+              <td class="py-2 px-3 font-mono font-semibold whitespace-nowrap">${escHtml(c.code_marche)}</td>
+              <td class="py-2 px-3"><div class="font-semibold">${escHtml(c.client)}</div><div class="text-[11px]" style="color:var(--muted-foreground);">${escHtml(c.projet)} · Réc. déf. ${escHtml(c.date_reception_def)}</div></td>
+              <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(c.montant_ht)}</td>
+              <td class="py-2 px-2 text-center font-mono">${Math.round(c.avancement_pct)} %</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular font-semibold">${fmtMoney(c.retenue_mad)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(c.caution_mad)}</td>
+              <td class="py-2 px-2.5 text-center"><span class="px-2 py-0.5 rounded-full border font-mono text-[11px] font-semibold ${stCls}">${escHtml(c.statut)}</span></td>
+              <td class="py-2 px-3 text-right whitespace-nowrap space-x-1">
+                ${!ro && c.statut !== 'MAINLEVEE' ? `<button onclick="appActions.releaseBtpRetention(${c.id})" class="px-2 h-7 rounded-lg border tint-success font-semibold">Mainlevée</button>` : ''}
+                ${!ro ? `<button onclick="appActions.deleteBtpContract(${c.id})" class="px-2 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--error)]">×</button>` : ''}
+              </td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      </div>`;
+  } else if (ui.tresoTab === 'lcn') {
+    const lcns = ui.ws.lcn_portfolio || [];
+    const ls = ui.ws.lcn_summary || {};
+    const canLcn = ui.ws?.user?.role === 'DAF' || ui.ws?.user?.role === 'TRESORIER';
+    content = `
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">En portefeuille (mobilisable)</div><div class="text-xl font-mono font-bold mt-1" style="color:var(--primary);">${fmtMoney(ls.en_portefeuille_mad || 0, true)}</div></div>
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">Escompté AWB / BCP</div><div class="text-xl font-mono font-bold mt-1">${fmtMoney(ls.escompte_mad || 0, true)}</div></div>
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">Impayés LCN (${ls.impaye_count || 0})</div><div class="text-xl font-mono font-bold mt-1" style="color:${(ls.impaye_count || 0) > 0 ? 'var(--error)' : 'var(--success)'};">${fmtMoney(ls.impaye_mad || 0, true)}</div></div>
+        <div class="surface-elevated rounded-2xl p-4"><div style="color:var(--muted-foreground);">Agios escompte estimés</div><div class="text-xl font-mono font-bold mt-1" style="color:var(--warning);">${fmtMoney(ls.agios_estimes_mad || 0, true)}</div></div>
+      </div>
+      <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-[14px]">Portefeuille LCN / Effets de Commerce &amp; Calculateur d'Agios</span>
+          ${canLcn ? `<button onclick="appActions.openAddLcnModal()" class="inline-flex items-center gap-1 px-3 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.plus} Nouvel effet LCN</button>` : ''}
+        </div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[760px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2.5 px-3 text-left">Réf. Effet</th><th class="py-2.5 px-3 text-left">Tireur (Client)</th><th class="py-2.5 px-2 text-center">Banque</th><th class="py-2.5 px-2.5 text-center">Échéance</th><th class="py-2.5 px-2.5 text-right">Montant</th><th class="py-2.5 px-2.5 text-right">Agios est.</th><th class="py-2.5 px-3 text-center">Statut</th><th class="py-2.5 px-2 text-right"></th></tr></thead>
+          <tbody>${lcns.map(x => {
+            const cls = x.statut === 'IMPAYE' ? 'tint-error' : x.statut === 'ENCAISSE' ? 'tint-success' : x.statut === 'ESCOMPTE' ? 'tint-warning' : 'tint-primary';
+            return `<tr class="hover:bg-[var(--card-subtle)]">
+              <td class="py-2 px-3 font-mono font-semibold">${escHtml(x.ref_effet)}</td>
+              <td class="py-2 px-3 font-medium">${escHtml(x.tireur)}</td>
+              <td class="py-2 px-2 text-center font-mono">${escHtml(x.banque)}</td>
+              <td class="py-2 px-2.5 text-center font-mono">${escHtml(x.echeance)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular font-semibold">${fmtMoney(x.montant_mad)}</td>
+              <td class="py-2 px-2.5 text-right font-mono tabular" style="color:var(--muted-foreground);">${fmtMoney(x.agios_mad)} <span class="text-[10px]">(${x.jours_escompte}j)</span></td>
+              <td class="py-2 px-3 text-center">
+                ${canLcn ? `<select onchange="appActions.updateLcnStatus(${x.id},this.value)" class="h-7 px-2 rounded-lg border text-[11px] font-mono font-semibold ${cls}" style="background:var(--card);">
+                  ${['EN_PORTEFEUILLE', 'ESCOMPTE', 'ENCAISSE', 'IMPAYE'].map(st => `<option value="${st}" ${x.statut === st ? 'selected' : ''}>${st}</option>`).join('')}
+                </select>` : `<span class="px-2 py-0.5 rounded-full border font-mono text-[11px] font-semibold ${cls}">${escHtml(x.statut)}</span>`}
+              </td>
+              <td class="py-2 px-2 text-right">${canLcn ? `<button onclick="appActions.deleteLcn(${x.id})" class="px-2 h-7 rounded-lg border border-[var(--card-border)] hover:border-[var(--error)]">×</button>` : ''}</td>
+            </tr>`;
+          }).join('')}</tbody>
+        </table></div>
+      </div>`;
+  }
+  return `<div class="flex flex-wrap items-end justify-between gap-2"><div><h1 class="text-[22px] font-bold tracking-tight leading-tight">Gestion de Trésorerie 13 Semaines</h1><p class="text-xs mt-1" style="color:var(--muted-foreground);">Graphique synchronisé à 2 bandes (Solde + Flux nets), 5 Stress Tests, Banques, Marchés BTP &amp; LCN</p></div>${aiBtn('Diagnostiquer 13S IA', 'Diagnostique ma trésorerie 13 semaines (Référence vs Stress combiné), identifie le point bas et propose un plan d’action cash.', 'treso', 'Trésorerie 13S')}</div>${kpis}${tabs}${content}`;
 }
 
 // -------------------- PILIER 4 : POSTES À SUIVRE (GRILLES 12 MOIS PLEINE LARGEUR) --------------------
@@ -1389,7 +1562,10 @@ function renderPostes() {
               <button onclick="appActions.updatePilot('tvaRegime','Débit')" class="px-2.5 py-1 rounded-md font-semibold ${p.tvaRegime === 'Débit' ? 'bg-[var(--card)] text-[var(--primary)] border border-[var(--card-border)]' : 'border border-transparent'}" style="${p.tvaRegime === 'Débit' ? '' : 'color:var(--muted-foreground);'}">Débit</button>
             </div>
           </div>
-          <a href="/api/export/simpl-tva.csv" class="inline-flex items-center gap-1 font-semibold hover:underline" style="color:var(--primary);">${ICONS.down} Export SIMPL-TVA CSV</a>
+          <div class="flex flex-wrap items-center gap-3">
+            <a href="/api/export/simpl-tva.xml" class="inline-flex items-center gap-1 font-semibold hover:underline" style="color:var(--primary);">${ICONS.down} XML SIMPL-TVA</a>
+            <a href="/api/export/simpl-tva.csv" class="inline-flex items-center gap-1 font-semibold hover:underline" style="color:var(--muted-foreground);">${ICONS.down} CSV SIMPL-TVA</a>
+          </div>
         </div>
         <div class="overflow-x-auto">${renderTVAChartSVG(m26, fmtMoney)}</div>
       </div>
@@ -3180,6 +3356,8 @@ window.appActions = {
           <div class="flex flex-wrap gap-2 pt-1">
             <a href="${escAttr(htmlHref)}" target="_blank" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Note Imprimable / PDF</a>
             <a href="/api/export/cgnc.csv" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">CSV CGNC</a>
+            <a href="/api/export/simpl-tva.xml" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">XML SIMPL-TVA</a>
+            <a href="/api/export/loi6921.xml" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">XML Loi 69-21</a>
             <a href="/api/export/simpl-tva.csv" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">CSV SIMPL-TVA</a>
             <a href="/api/export/loi6921.csv" class="px-3 py-1.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)]">CSV Loi 69-21</a>
           </div>
@@ -3419,6 +3597,131 @@ window.appActions = {
   },
   deleteRasVendor(id) {
     applyWorkspace(api.deleteRasVendor(id, ui.stressId), 'Prestataire RAS supprimé');
+  },
+  setMatSim(key, val) {
+    ui[key] = Number(val || 0);
+    renderMain();
+  },
+  resetMatSim() {
+    ui.simCiment = 0;
+    ui.simAcier = 0;
+    ui.simGasoil = 0;
+    renderMain();
+  },
+  openAddBtpContractModal() {
+    this.openModal('Nouveau Marché BTP & Retenue de Garantie (3423)', `
+      <form onsubmit="appActions.submitBtpContract(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Code marché</span><input id="btpCode" required placeholder="MP-2026-04" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Client BTP</span><input id="btpClient" required placeholder="SGTM / TGCC…" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        </div>
+        <label class="block space-y-1"><span class="font-semibold">Objet / Chantier</span><input id="btpProj" required placeholder="Poutrelles & BPE Marrakech" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Montant HT (MAD)</span><input id="btpAmt" type="number" required step="500000" value="25000000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Avancement (%)</span><input id="btpAv" type="number" min="0" max="100" value="40" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Retenue garantie (%)</span><input id="btpRet" type="number" step="0.5" value="10" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Caution B9 (MAD)</span><input id="btpCaut" type="number" step="100000" value="1250000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <label class="block space-y-1"><span class="font-semibold">Réception définitive prévue</span><input id="btpDate" type="date" value="2027-06-30" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+          <button type="submit" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer</button>
+        </div>
+      </form>`);
+  },
+  submitBtpContract(e) {
+    e.preventDefault();
+    const payload = {
+      code_marche: document.getElementById('btpCode').value.trim(),
+      client: document.getElementById('btpClient').value.trim(),
+      projet: document.getElementById('btpProj').value.trim(),
+      montant_ht: Number(document.getElementById('btpAmt').value || 0),
+      avancement_pct: Number(document.getElementById('btpAv').value || 0),
+      retenue_pct: Number(document.getElementById('btpRet').value || 10),
+      caution_mad: Number(document.getElementById('btpCaut').value || 0),
+      date_reception_def: document.getElementById('btpDate').value,
+    };
+    this.closeModal();
+    applyWorkspace(api.createBtpContract(payload, ui.stressId), `Marché ${payload.code_marche} enregistré`);
+  },
+  releaseBtpRetention(id) {
+    applyWorkspace(api.releaseBtpRetention(id, ui.stressId), 'Mainlevée enregistrée (retenue 3423 & caution B9 soldées)');
+  },
+  deleteBtpContract(id) {
+    applyWorkspace(api.deleteBtpContract(id, ui.stressId), 'Marché BTP supprimé');
+  },
+  openAddLcnModal() {
+    this.openModal('Ajouter un Effet de Commerce (LCN)', `
+      <form onsubmit="appActions.submitLcn(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Référence effet</span><input id="lcnRef" required placeholder="LCN-AWB-2610" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Banque</span><input id="lcnBank" value="AWB" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <label class="block space-y-1"><span class="font-semibold">Tireur (Client)</span><input id="lcnTireur" required placeholder="SGTM Maroc" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Montant (MAD)</span><input id="lcnAmt" type="number" required step="100000" value="2500000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Échéance</span><input id="lcnEch" type="date" value="2026-09-30" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Taux escompte (%)</span><input id="lcnRate" type="number" step="0.05" value="5.25" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Jours escompte</span><input id="lcnDays" type="number" min="1" max="365" value="60" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+          <button type="submit" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Ajouter LCN</button>
+        </div>
+      </form>`);
+  },
+  submitLcn(e) {
+    e.preventDefault();
+    const payload = {
+      ref_effet: document.getElementById('lcnRef').value.trim(),
+      tireur: document.getElementById('lcnTireur').value.trim(),
+      banque: document.getElementById('lcnBank').value.trim(),
+      montant_mad: Number(document.getElementById('lcnAmt').value || 0),
+      echeance: document.getElementById('lcnEch').value,
+      taux_escompte_pct: Number(document.getElementById('lcnRate').value || 5.25),
+      jours_escompte: Number(document.getElementById('lcnDays').value || 45),
+    };
+    this.closeModal();
+    applyWorkspace(api.createLcn(payload, ui.stressId), `LCN ${payload.ref_effet} enregistrée`);
+  },
+  updateLcnStatus(id, statut) {
+    applyWorkspace(api.updateLcnStatus(id, statut, ui.stressId), `Statut LCN mis à jour : ${statut}`);
+  },
+  deleteLcn(id) {
+    applyWorkspace(api.deleteLcn(id, ui.stressId), 'Effet LCN supprimé');
+  },
+  openAddAssetModal() {
+    this.openModal('Ajouter une Immobilisation (ETIC B2 / B2 bis)', `
+      <form onsubmit="appActions.submitFixedAsset(event)" class="space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Compte CGNC</span><input id="astCode" value="2332" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Durée (ans)</span><input id="astDur" type="number" min="1" max="50" value="10" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <label class="block space-y-1"><span class="font-semibold">Désignation</span><input id="astDes" required placeholder="Presse vibrante agglos" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <div class="grid grid-cols-2 gap-2.5">
+          <label class="block space-y-1"><span class="font-semibold">Valeur brute (MAD)</span><input id="astBrut" type="number" required step="500000" value="12000000" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">Cumul amort. (MAD)</span><input id="astCum" type="number" step="100000" value="0" class="w-full h-9 px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="appActions.closeModal()" class="px-3.5 h-9 rounded-lg border border-[var(--card-border)] font-semibold">Annuler</button>
+          <button type="submit" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Ajouter</button>
+        </div>
+      </form>`);
+  },
+  submitFixedAsset(e) {
+    e.preventDefault();
+    const payload = {
+      code_cgnc: document.getElementById('astCode').value.trim(),
+      designation: document.getElementById('astDes').value.trim(),
+      duree_ans: Number(document.getElementById('astDur').value || 10),
+      valeur_brute: Number(document.getElementById('astBrut').value || 0),
+      cumul_amort: Number(document.getElementById('astCum').value || 0),
+    };
+    this.closeModal();
+    applyWorkspace(api.createFixedAsset(payload, ui.stressId), `Immobilisation « ${payload.designation} » ajoutée`);
+  },
+  deleteFixedAsset(id) {
+    applyWorkspace(api.deleteFixedAsset(id, ui.stressId), 'Immobilisation supprimée');
   },
 };
 
