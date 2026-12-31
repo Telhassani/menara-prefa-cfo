@@ -601,7 +601,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.1.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.2.0"}
 
 
 @app.post("/api/auth/login")

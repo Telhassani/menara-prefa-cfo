@@ -2,6 +2,17 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [3.2.0] — 2026-12-31 (PR #11 — Phase 1 Pure DAF)
+### Refondu & Épuré
+- **Navigation « Pure DAF » en 4 piliers exécutifs** (`frontend/index.html`, `frontend/app.js`) :
+  - **Briefing Jour** : position matinale AWB/BCP, point bas 13S, top alertes cash/DSO/LCN/marge, échéancier S1, cadence DAF et nouveau **Voyant Supervision Fiscale & Cash (lecture seule DAF)** (CNSS le 10, TVA le 20, Acompte IS trimestriel, exposition Loi 69-21 et jauge visuelle Seuil IS 100 MDH).
+  - **Performance & Marges** : 5 sous-onglets épurés (`Ratios & Covenants`, `Synthèse CPC & Bilan`, `Budget & 4 Familles Béton`, `Synthèse FR / BFG / TN`, `Clôture (X/12)`).
+  - **Trésorerie & Banques** : 3 sous-onglets propres (`Plan Direct 13S`, `Banques & LCN (AWB/BCP)` fusionné, `Balance Âgée AR / AP`).
+  - **Scénarios & Conseil** : nouveau pilier prêt pour le comparateur multi-scénarios, le simulateur industriel, le suivi covenants et les packs Direction/Banques.
+- **Accès discret Données & Réglages** : déplacé en pied de barre latérale (hors barre principale), regroupant `Imports & Connecteur ERP`, `Coffre Documentaire`, `Contrôles & Sauvegardes` et `Journal d'Audit`.
+- **Retrait de l'interface principale du hors-périmètre DAF** : Marchés BTP (3423), ancien pilier Postes à Suivre, ETIC (16) et Réconciliation (endpoints backend conservés rétro-compatibles).
+- **Cache-busting frontend** : passage à `?v=19` et `/api/health` → `3.2.0`.
+
 ## [3.1.0] — 2026-12-28 (PR #10 — Sprint C)
 ### Ajouté
 - **Modules Métier BTP / Béton Préfabriqué Menara Préfa** (`backend/btp.py`, `backend/db.py`, `backend/main.py`, `frontend/api.js`, `frontend/app.js`) :
