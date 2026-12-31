@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js"></script>
-  <link rel="stylesheet" href="/styles.css?v=18" />
+  <link rel="stylesheet" href="/styles.css?v=19" />
 </head>
 <body class="antialiased">
   <!-- ==================== ÉCRAN DE CONNEXION OBLIGATOIRE ==================== -->
@@ -84,6 +84,11 @@
       <nav id="sidebarNav" class="flex-1 px-2.5 py-3 space-y-1 overflow-y-auto" aria-label="Piliers DAF"></nav>
 
       <div class="p-2.5 border-t border-[var(--card-border)] space-y-2">
+        <button id="btnFooterSettings" onclick="appActions.navigate('audit')" title="Données & Réglages (Imports, ERP, Coffre, Sauvegardes, Audit)" class="w-full sb-center flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-semibold border border-transparent hover:bg-[var(--card-subtle)] transition-colors" style="color:var(--muted-foreground);">
+          <span id="icoSettingsSb" class="shrink-0"></span>
+          <span class="sb-hide flex-1 text-left truncate">Données &amp; Réglages</span>
+        </button>
+
         <button onclick="appActions.jumpControls()" title="Contrôles d'intégrité CGNC v2" class="w-full sb-center flex items-center gap-2 px-2.5 py-2 rounded-lg text-xs font-medium hover:bg-[var(--card-subtle)] transition-colors">
           <span id="healthDot" class="w-2 h-2 rounded-full shrink-0" style="background:var(--success);"></span>
           <span class="sb-hide truncate" style="color:var(--muted-foreground);"><strong id="healthCount" class="font-mono tabular" style="color:var(--foreground);">88/88</strong> contrôles OK</span>
@@ -119,6 +124,7 @@
 
           <!-- Droite : Thème Mob + Rôle Mob + ⌘K + IA (DAF) + Switch Pilotes + Pack Conseil (unique) -->
           <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button id="btnSettingsMob" onclick="appActions.navigate('audit')" title="Données & Réglages" class="lg:hidden tap-target rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" style="color:var(--muted-foreground);" aria-label="Données et Réglages"></button>
             <button id="btnThemeMob" onclick="appActions.toggleTheme()" class="lg:hidden tap-target rounded-lg border border-[var(--card-border)] bg-[var(--card)] flex items-center justify-center" style="color:var(--muted-foreground);" aria-label="Basculer Clair ou Sombre"></button>
             <button id="roleUserBadgeMob" onclick="appActions.openRoleModal()" class="lg:hidden tap-target px-2.5 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-mono text-xs font-semibold" aria-label="Profil RBAC">DAF</button>
 
@@ -250,6 +256,6 @@
 
   <div id="toastArea" aria-live="polite" aria-atomic="true" class="fixed bottom-16 md:bottom-5 left-4 z-50 space-y-1.5 pointer-events-none"></div>
 
-  <script type="module" src="/app.js?v=18"></script>
+  <script type="module" src="/app.js?v=19"></script>
 </body>
 </html>
