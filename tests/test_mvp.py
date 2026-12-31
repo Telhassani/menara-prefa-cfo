@@ -1482,6 +1482,53 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         root_l69 = ET.fromstring(xml_l69.body)
         self.assertEqual(root_l69.tag, "DeclarationDelaisPaiement")
 
+    def test_phase2_scenarios_compare_stress_presets_and_save_simulation(self):
+        """PR #12 (Phase 2) : GET /api/scenarios/compare, stress presets 1-clic & save-simulation."""
+        from backend.main import (
+            ScenarioPresetReq,
+            ScenarioSimulateSaveReq,
+            compare_scenarios,
+            create_stress_preset_scenario,
+            save_simulation_scenario,
+        )
+
+        # 1) Création des 3 scénarios de stress prédéfinis
+        w1 = create_stress_preset_scenario(ScenarioPresetReq(preset_id="choc_intrants"), user=self.daf)
+        self.assertEqual(w1["created_slug"], "stress-choc-intrants")
+        w2 = create_stress_preset_scenario(ScenarioPresetReq(preset_id="retard_clients"), user=self.daf)
+        self.assertEqual(w2["created_slug"], "stress-retard-clients")
+        w3 = create_stress_preset_scenario(ScenarioPresetReq(preset_id="croissance_12"), user=self.daf)
+        self.assertEqual(w3["created_slug"], "stress-croissance-12")
+
+        # 2) Comparateur côte à côte (3 scénarios max)
+        cmp = compare_scenarios(slugs="central,stress-choc-intrants,stress-retard-clients", user=self.daf)
+        self.assertEqual(len(cmp["items"]), 3)
+        by_slug = {x["slug"]: x for x in cmp["items"]}
+        self.assertLess(by_slug["stress-choc-intrants"]["ebe_2026"], by_slug["central"]["ebe_2026"])
+        self.assertGreater(by_slug["stress-retard-clients"]["dso"], by_slug["central"]["dso"] + 15.0)
+        self.assertGreater(by_slug["stress-retard-clients"]["bfr_days"], by_slug["central"]["bfr_days"])
+        for it in cmp["items"]:
+            self.assertIn("seuil_is_100m_crossed", it)
+            self.assertIn("covenants_ok", it)
+            self.assertIn("cash_s13", it)
+            self.assertIn("low_cash_13s", it)
+
+        # 3) Sauvegarde depuis Simulateur Industriel
+        ws_sim = save_simulation_scenario(
+            ScenarioSimulateSaveReq(
+                name="Stress Ciment +8% & DSO +10j",
+                sim_ciment=8.0,
+                sim_acier=5.0,
+                sim_gasoil=4.0,
+                sim_vol_prix=2.0,
+                sim_dso_delta=10.0,
+                sim_dpo_delta=-5.0,
+            ),
+            user=self.daf,
+        )
+        self.assertEqual(ws_sim["active_scenario"]["name"], "Stress Ciment +8% & DSO +10j")
+        self.assertGreater(ws_sim["active_scenario"]["pilotes"]["dso"], 80.0)
+
 
 if __name__ == "__main__":
     unittest.main()

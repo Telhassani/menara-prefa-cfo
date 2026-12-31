@@ -1,13 +1,13 @@
-import { api } from './api.js?v=19';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG } from './charts.js?v=19';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=19';
+import { api } from './api.js?v=20';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG } from './charts.js?v=20';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=20';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=19';
+} from './copilot.js?v=20';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -109,6 +109,12 @@ const ui = {
   simCiment: 0,
   simAcier: 0,
   simGasoil: 0,
+  simVolPrix: 0,
+  simDsoDelta: 0,
+  simDpoDelta: 0,
+  compareSlugs: [],
+  compareData: null,
+  compareLoading: false,
   ctrlFilter: 'Tous',
   lastImportReport: null,
   importStep: 1,
@@ -899,7 +905,24 @@ function renderEtats() {
           </div>
         </div>
       </div>`;
-    content = `${topCharts}${renderRatiosModule(ui, fmtPct, escAttr)}`;
+    const covLevOk = lev <= 3.0;
+    const covGearOk = Number(rY.gearing || 0) <= 100.0;
+    const covIntOk = Number(rY.couvInt || 0) >= 4.0;
+    const covLiqOk = Number(rY.liqGen || 0) >= 1.2;
+    const covCountOk = [covLevOk, covGearOk, covIntOk, covLiqOk].filter(Boolean).length;
+    const covSummaryStrip = `
+      <div class="surface-elevated rounded-2xl p-3.5 sm:p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="font-bold text-[13px]">Covenants Bancaires (${y})</span>
+          <span class="px-2 py-0.5 rounded-full border font-mono font-bold ${covCountOk === 4 ? 'tint-success' : 'tint-warning'}">${covCountOk}/4 conformes</span>
+          <span class="px-2 py-0.5 rounded-full border font-mono ${covLevOk ? 'tint-success' : 'tint-error'}">Levier ${lev < 0 ? MINUS : ''}${Math.abs(lev).toFixed(2).replace('.', ',')}× ≤ 3,0×</span>
+          <span class="px-2 py-0.5 rounded-full border font-mono ${covGearOk ? 'tint-success' : 'tint-error'}">Gearing ${Number(rY.gearing || 0).toFixed(0)} % ≤ 100 %</span>
+          <span class="px-2 py-0.5 rounded-full border font-mono ${covIntOk ? 'tint-success' : 'tint-error'}">Couv. Int. ${Number(rY.couvInt || 0).toFixed(1).replace('.', ',')}× ≥ 4,0×</span>
+          <span class="px-2 py-0.5 rounded-full border font-mono ${covLiqOk ? 'tint-success' : 'tint-error'}">Liq. Gén. ${Number(rY.liqGen || 0).toFixed(2).replace('.', ',')}× ≥ 1,2×</span>
+        </div>
+        <button onclick="appActions.openCovenantsTab()" class="font-semibold hover:underline whitespace-nowrap" style="color:var(--primary);">Détail Covenants &amp; Lignes →</button>
+      </div>`;
+    content = `${topCharts}${covSummaryStrip}${renderRatiosModule(ui, fmtPct, escAttr)}`;
   } else if (ui.etatsTab === 'cpc_bilan') {
     const cols = getCols();
     const row = (lbl, key, opts = {}) => {
@@ -1468,6 +1491,7 @@ function renderScenarios() {
   const totCap = facilities.reduce((a, b) => a + Number(b.fc_cap || 0) + Number(b.lcn_cap || 0), 0);
   const totUsed = facilities.reduce((a, b) => a + Number(b.fc_used || 0) + Number(b.lcn_used || 0), 0);
   const margeLignes = Math.max(0, totCap - totUsed);
+  const ro = isReadOnly();
 
   const validTabs = ['comparateur', 'simulateur', 'covenants', 'packs'];
   if (!validTabs.includes(ui.scenariosTab)) ui.scenariosTab = 'comparateur';
@@ -1481,87 +1505,263 @@ function renderScenarios() {
 
   let body = '';
   if (ui.scenariosTab === 'comparateur') {
+    const cmp = ui.compareData;
+    const cmpItems = cmp?.items || [];
+    const selectedSlugs = cmpItems.map(x => x.slug);
+    const fmtX = (v, dec = 2) => `${Number(v) < 0 ? MINUS : ''}${Math.abs(Number(v)).toFixed(dec).replace('.', ',')}×`;
+    const cmpRows = [
+      ['CA HT 2026P', x => fmtMoney(x.ca_2026, true), 'font-semibold'],
+      ['EBE 2026P (MDH & %)', x => `${fmtMoney(x.ebe_2026, true)} <span class="opacity-75">(${String(x.marge_ebe_pct).replace('.', ',')} %)</span>`, 'font-semibold'],
+      ['Résultat Net 2026P', x => fmtMoney(x.rn_2026, true), ''],
+      ['Trésorerie Clôture S13', x => fmtMoney(x.cash_s13, true), 'font-semibold'],
+      ['Point Bas 13S', x => `<span style="color:${x.low_cash_13s < (activeSc.h13s?.plancher || 15e6) ? 'var(--error)' : 'var(--success)'};">${fmtMoney(x.low_cash_13s, true)}</span> <span class="text-[11px] opacity-75">(${escHtml(x.low_week)})</span>`, ''],
+      ['BFR en jours (CCC)', x => `${String(x.bfr_days).replace('.', ',')} j <span class="text-[11px] opacity-75">(DSO ${Math.round(x.dso)} / DPO ${Math.round(x.dpo)})</span>`, ''],
+      ['Levier Dette Nette / EBE', x => `<span style="color:${x.levier > 3.0 ? 'var(--error)' : 'var(--foreground)'};">${fmtX(x.levier)}</span>`, ''],
+      ['Seuil IS 100 MDH (LF 50-25)', x => x.seuil_is_100m_crossed ? `<span class="px-2 py-0.5 rounded-full border tint-warning font-semibold">Franchi · IS 35 %</span>` : `<span class="px-2 py-0.5 rounded-full border tint-success font-semibold">&lt; 100 MDH · IS 20 %</span>`, ''],
+      ['Covenants Bancaires', x => `<span class="px-2 py-0.5 rounded-full border font-semibold ${x.covenants_ok === 4 ? 'tint-success' : 'tint-error'}">${x.covenants_ok}/4 conformes</span>`, ''],
+    ];
     body = `
       <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-4 text-xs">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 class="text-[15px] font-bold">Scénarios Persistés (${scList.length})</h2>
-            <p class="mt-0.5" style="color:var(--muted-foreground);">Basculez ou dupliquez un scénario pour comparer vos arbitrages de croissance, marges et BFR</p>
+            <h2 class="text-[15px] font-bold">Scénarios de Stress 1-Clic &amp; Sélection (max 3 côte à côte)</h2>
+            <p class="mt-0.5" style="color:var(--muted-foreground);">Créez un stress prédéfini en 1 clic ou sélectionnez jusqu'à 3 scénarios persistés pour arbitrer marge, BFR, cash 13S et seuil IS 100 MDH</p>
           </div>
-          <div class="flex flex-wrap gap-2">
-            <button onclick="appActions.openCloneModal()" class="px-3 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">+ Cloner le scénario actif</button>
-            <button onclick="appActions.openFullPilotes()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Ouvrir Atelier Pilotes</button>
+          <div class="flex flex-wrap gap-1.5">
+            ${!ro ? `
+              <button onclick="appActions.createStressPreset('choc_intrants')" class="px-2.5 h-8 rounded-lg border tint-warning font-semibold hover:opacity-90">⚡ Choc Ciment/Acier +10 %</button>
+              <button onclick="appActions.createStressPreset('retard_clients')" class="px-2.5 h-8 rounded-lg border tint-error font-semibold hover:opacity-90">⚡ Retard Clients +20 j</button>
+              <button onclick="appActions.createStressPreset('croissance_12')" class="px-2.5 h-8 rounded-lg border tint-success font-semibold hover:opacity-90">⚡ Croissance +12 %</button>
+              <button onclick="appActions.openCloneModal()" class="px-2.5 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">+ Cloner actif</button>
+            ` : ''}
           </div>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+        <div class="flex flex-wrap items-center gap-1.5 pt-1">
+          <span class="font-semibold mr-1" style="color:var(--muted-foreground);">Comparer (${selectedSlugs.length}/3) :</span>
           ${scList.map(s => {
-            const isAct = s.slug === activeSc.slug;
-            return `<div class="rounded-xl border p-3.5 flex flex-col justify-between gap-2.5 ${isAct ? 'surface-active-ring bg-[var(--card)]' : 'border-[var(--card-border)] bg-[var(--card-subtle)]'}">
-              <div class="flex items-center justify-between gap-2">
-                <div class="font-bold text-sm truncate">${escHtml(s.name)}</div>
-                <span class="px-2 py-0.5 rounded-full border text-[11px] font-semibold ${isAct ? 'tint-primary' : 'tint-neutral'}">${isAct ? 'Actif' : 'Disponible'}</span>
+            const on = selectedSlugs.includes(s.slug);
+            return `<button onclick="appActions.toggleCompareSlug('${escAttr(s.slug)}')" class="px-2.5 h-7 rounded-full border font-semibold transition-colors ${on ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)] hover:border-[var(--primary)]'}">${escHtml(s.name)}${s.slug === activeSc.slug ? ' ★' : ''}</button>`;
+          }).join('')}
+        </div>
+      </div>
+
+      <div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-[14px]">Comparateur Côte à Côte — 2026P &amp; Trésorerie 13S (${ui.unit})</span>
+          <button onclick="appActions.loadScenarioCompare()" class="inline-flex items-center gap-1 px-2.5 h-7 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">${ICONS.refresh} Actualiser</button>
+        </div>
+        ${ui.compareLoading && !cmpItems.length ? `<div class="p-6 text-center" style="color:var(--muted-foreground);">Calcul des scénarios en cours…</div>` : cmpItems.length === 0 ? `<div class="p-6 text-center" style="color:var(--muted-foreground);">Sélectionnez au moins un scénario ci-dessus pour lancer la comparaison.</div>` : `
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[680px]">
+          <thead><tr class="bg-[var(--card)]">
+            <th class="sticky-col bg-[var(--card)] py-2.5 px-4 text-left min-w-[200px]">Indicateur DAF</th>
+            ${cmpItems.map(x => `<th class="py-2.5 px-3 text-right min-w-[165px] ${x.is_active ? 'year-pill-focus' : ''}">
+              <div class="font-bold text-xs">${escHtml(x.name)}</div>
+              <div class="mt-1 flex items-center justify-end gap-1.5">
+                ${x.is_active ? `<span class="px-1.5 py-0.5 rounded text-[10px] font-mono tint-primary border">ACTIF</span>` : (!ro ? `<button onclick="appActions.activateScenario('${escAttr(x.slug)}')" class="px-2 py-0.5 rounded border border-[var(--card-border)] bg-[var(--card)] text-[10px] font-semibold hover:border-[var(--primary)]">Activer</button>` : '')}
               </div>
-              <div class="text-[11px] font-mono" style="color:var(--subtle-foreground);">slug: ${escHtml(s.slug)}</div>
-              ${isAct ? `<div class="grid grid-cols-2 gap-2 pt-1 text-[11px]">
-                <div><span style="color:var(--muted-foreground);">CA 2026P</span><div class="font-mono font-bold text-xs">${fmtMoney(t26.ca, true)}</div></div>
-                <div><span style="color:var(--muted-foreground);">EBE 2026P</span><div class="font-mono font-bold text-xs">${fmtMoney(t26.ebe, true)} (${fmtPct(r26.margeEBE)})</div></div>
-                <div><span style="color:var(--muted-foreground);">Point Bas 13S</span><div class="font-mono font-bold text-xs">${fmtMoney(p13.lowCash, true)}</div></div>
-                <div><span style="color:var(--muted-foreground);">Levier DN/EBE</span><div class="font-mono font-bold text-xs">${Number(r26.levier).toFixed(2).replace('.', ',')}×</div></div>
-              </div>` : `<button onclick="appActions.activateScenario('${escAttr(s.slug)}')" class="w-full h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Activer ce scénario</button>`}
+            </th>`).join('')}
+          </tr></thead>
+          <tbody>
+            ${cmpRows.map(([lbl, fn, cls]) => `<tr class="hover:bg-[var(--card-subtle)]"><td class="sticky-col bg-[var(--card)] py-2.5 px-4 font-medium">${lbl}</td>${cmpItems.map(x => `<td class="py-2.5 px-3 text-right font-mono tabular ${cls}">${fn(x)}</td>`).join('')}</tr>`).join('')}
+          </tbody>
+        </table></div>`}
+      </div>`;
+  } else if (ui.scenariosTab === 'simulateur') {
+    const fam = ui.ws.erp_analytics_families || { items: [], totals: {} };
+    const fItems = fam.items || [];
+    const famWeights = {
+      'Poutrelles / Hourdis': { cim: 0.34, aci: 0.28, gas: 0.08 },
+      'Bordures / Pavés': { cim: 0.42, aci: 0.05, gas: 0.11 },
+      'Agglos': { cim: 0.46, aci: 0.02, gas: 0.10 },
+      'BPE (Béton Prêt à l\'Emploi)': { cim: 0.48, aci: 0.00, gas: 0.14 },
+    };
+    const volFactor = 1 + (ui.simVolPrix / 100);
+    const deltaCa = t26.ca * (ui.simVolPrix / 100);
+    const deltaCim = (t26.a61211 || 0) * (ui.simCiment / 100) * volFactor;
+    const deltaAci = (t26.a61212 || 0) * (ui.simAcier / 100) * volFactor;
+    const deltaGas = (t26.e6241 || 0) * (ui.simGasoil / 100) * volFactor;
+    const varMarginRate = t26.ca > 0 ? Math.max(0.1, (t26.ca - t26.achats - t26.externes) / t26.ca) : 0.45;
+    const deltaEbeVol = deltaCa * varMarginRate;
+    const deltaEbeTot = deltaEbeVol - deltaCim - deltaAci - deltaGas;
+    const ebeSim = t26.ebe + deltaEbeTot;
+    const caSim = t26.ca + deltaCa;
+    const margeEbeSim = caSim > 0 ? (ebeSim / caSim) * 100 : r26.margeEBE;
+
+    const dsoBase = Number(r26.dso || 74);
+    const dpoBase = Number(r26.dpo || 45);
+    const dioBase = Number(r26.dio || 32);
+    const dsoSim = Math.max(15, dsoBase + ui.simDsoDelta);
+    const dpoSim = Math.max(15, dpoBase + ui.simDpoDelta);
+    const cccBase = dsoBase + dioBase - dpoBase;
+    const cccSim = dsoSim + dioBase - dpoSim;
+    const deltaBfrMad = ((dsoSim - dsoBase) * (caSim * 1.2 / 365)) - ((dpoSim - dpoBase) * ((t26.achats + t26.externes) * 1.2 / 365));
+    const bfgSim = t26.bfg + deltaBfrMad;
+    const deltaCash13 = (deltaEbeTot * 0.25) - (deltaBfrMad * 0.55);
+    const cash13Sim = p13.closeEnd + deltaCash13;
+    const lowCashSim = p13.lowCash + deltaCash13;
+    const hasChanges = Boolean(ui.simCiment || ui.simAcier || ui.simGasoil || ui.simVolPrix || ui.simDsoDelta || ui.simDpoDelta);
+
+    const famRowsHtml = fItems.map(f => {
+      const w = famWeights[f.family] || { cim: 0.40, aci: 0.12, gas: 0.10 };
+      const caF = Number(f.ca_reel || 0) * volFactor;
+      const coutBaseF = Number(f.cout_reel || 0) * volFactor;
+      const surcout = coutBaseF * (w.cim * (ui.simCiment / 100) + w.aci * (ui.simAcier / 100) + w.gas * (ui.simGasoil / 100));
+      const margeF = caF - coutBaseF - surcout;
+      const deltaMF = margeF - Number(f.marge_reel || 0);
+      const pctF = caF > 0 ? (margeF / caF) * 100 : 0;
+      return `<tr class="hover:bg-[var(--card-subtle)]">
+        <td class="py-2 px-4 font-semibold">${escHtml(f.family)}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(caF)}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular">${fmtMoney(f.marge_reel)}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular font-semibold" style="color:${deltaMF >= 0 ? 'var(--success)' : 'var(--error)'};">${deltaMF >= 0 ? '+' : MINUS}${fmtMoney(Math.abs(deltaMF))}</td>
+        <td class="py-2 px-2.5 text-right font-mono tabular font-bold">${fmtMoney(margeF)}</td>
+        <td class="py-2 px-4 text-right font-mono tabular font-bold">${pctF.toFixed(1).replace('.', ',')} %</td>
+      </tr>`;
+    }).join('');
+
+    body = `
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-4 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[15px] font-bold">Simulateur Industriel Temps Réel — Intrants, Volumes &amp; BFR</h2>
+            <p class="mt-0.5" style="color:var(--muted-foreground);">Déplacez les 6 curseurs pour mesurer instantanément l'impact sur les 4 familles béton, l'EBE annuel, le BFR et le Cash 13S</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${hasChanges ? `<button onclick="appActions.resetFullSim()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] font-semibold">Reset 0</button>` : ''}
+            ${!ro ? `<button onclick="appActions.openSaveSimModal()" class="inline-flex items-center gap-1.5 px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.save} Enregistrer comme scénario</button>` : ''}
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          ${[
+            ['simCiment', 'Ciment & Granulats (61211)', ui.simCiment, -15, 25, '%', true],
+            ['simAcier', 'Acier Armatures (61212)', ui.simAcier, -15, 25, '%', true],
+            ['simGasoil', 'Gasoil & Transport (6241)', ui.simGasoil, -15, 25, '%', true],
+            ['simVolPrix', 'Volumes / Prix CA (%)', ui.simVolPrix, -20, 25, '%', false],
+            ['simDsoDelta', `DSO Clients (${Math.round(dsoSim)} j)`, ui.simDsoDelta, -20, 30, 'j', true],
+            ['simDpoDelta', `DPO Fournisseurs (${Math.round(dpoSim)} j)`, ui.simDpoDelta, -20, 30, 'j', false],
+          ].map(([k, lbl, val, mn, mx, unit, higherBad]) => {
+            const bad = higherBad ? val > 0 : val < 0;
+            const good = higherBad ? val < 0 : val > 0;
+            return `<div class="p-3 rounded-xl surface-subtle space-y-1.5">
+              <div class="flex justify-between font-semibold"><span>${lbl}</span><span class="font-mono" style="color:${bad ? 'var(--error)' : good ? 'var(--success)' : 'var(--primary)'};">${val > 0 ? '+' : val < 0 ? MINUS : ''}${Math.abs(val)} ${unit}</span></div>
+              <input type="range" min="${mn}" max="${mx}" step="1" value="${val}" class="studio-range" oninput="appActions.setMatSim('${k}',this.value)" />
             </div>`;
           }).join('')}
         </div>
-      </div>`;
-  } else if (ui.scenariosTab === 'simulateur') {
-    body = `
-      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-4 text-xs">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-[15px] font-bold">Simulateur Industriel &amp; Sensibilité Intrants</h2>
-            <p class="mt-0.5" style="color:var(--muted-foreground);">Ajustez les hypothèses Ciment, Acier, Gasoil ou basculez vers l'Atelier Pilotes complet (Volumes, DSO, DPO)</p>
+
+        <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
+          <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] p-3">
+            <div style="color:var(--muted-foreground);">EBE Annuel Simulé (2026P)</div>
+            <div class="text-lg font-mono font-bold tabular mt-0.5">${fmtMoney(ebeSim, true)}</div>
+            <div class="text-[11px] font-mono mt-1" style="color:${deltaEbeTot >= 0 ? 'var(--success)' : 'var(--error)'};">${deltaEbeTot >= 0 ? '+' : MINUS}${fmtMoney(Math.abs(deltaEbeTot), true)} · Marge ${fmtPct(margeEbeSim)}</div>
           </div>
-          <button onclick="appActions.openPilotesTab('cgnc')" class="px-3 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Ouvrir Pilotes BFR / Marges</button>
+          <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] p-3">
+            <div style="color:var(--muted-foreground);">Cycle Cash (BFR)</div>
+            <div class="text-lg font-mono font-bold tabular mt-0.5">${Math.round(cccSim)} j</div>
+            <div class="text-[11px] font-mono mt-1" style="color:${cccSim <= cccBase ? 'var(--success)' : 'var(--warning)'};">${cccSim - cccBase >= 0 ? '+' : MINUS}${Math.abs(Math.round(cccSim - cccBase))} j · BFG ${fmtMoney(bfgSim, true)}</div>
+          </div>
+          <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] p-3">
+            <div style="color:var(--muted-foreground);">Cash Clôture S13 Simulé</div>
+            <div class="text-lg font-mono font-bold tabular mt-0.5">${fmtMoney(cash13Sim, true)}</div>
+            <div class="text-[11px] font-mono mt-1" style="color:${deltaCash13 >= 0 ? 'var(--success)' : 'var(--error)'};">${deltaCash13 >= 0 ? '+' : MINUS}${fmtMoney(Math.abs(deltaCash13), true)} vs base</div>
+          </div>
+          <div class="rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] p-3">
+            <div style="color:var(--muted-foreground);">Point Bas 13S Simulé</div>
+            <div class="text-lg font-mono font-bold tabular mt-0.5" style="color:${lowCashSim < (activeSc.h13s?.plancher || 15e6) ? 'var(--error)' : 'var(--success)'};">${fmtMoney(lowCashSim, true)}</div>
+            <div class="text-[11px] font-mono mt-1" style="color:var(--subtle-foreground);">Plancher : ${fmtMoney(activeSc.h13s?.plancher || 15e6, true)}</div>
+          </div>
         </div>
-        <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
-          ${[['simCiment', 'Ciment & Granulats (61211)', ui.simCiment], ['simAcier', 'Acier Armatures (61212)', ui.simAcier], ['simGasoil', 'Gasoil & Transport (6241)', ui.simGasoil]].map(([k, lbl, val]) => `
-            <div class="p-3 rounded-xl surface-subtle space-y-1.5">
-              <div class="flex justify-between font-semibold"><span>${lbl}</span><span class="font-mono" style="color:${val > 0 ? 'var(--error)' : val < 0 ? 'var(--success)' : 'var(--primary)'};">${val > 0 ? '+' : ''}${val} %</span></div>
-              <input type="range" min="-15" max="25" step="1" value="${val}" class="studio-range" oninput="appActions.setMatSim('${k}',this.value)" />
-            </div>`).join('')}
-        </div>
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--card-border)]">
-          <span style="color:var(--muted-foreground);">Voir le détail par famille béton préfabriqué dans <strong>Performance &amp; Marges → Budget &amp; 4 Familles Béton</strong></span>
-          <button onclick="appActions.navigate('etats');appActions.setSubTab('etatsTab','budget')" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Voir 4 Familles Béton →</button>
-        </div>
-      </div>`;
+      </div>
+
+      ${fItems.length ? `<div class="surface-elevated rounded-2xl overflow-hidden text-xs">
+        <div class="px-4 py-3 border-b border-[var(--card-border)] bg-[var(--card-subtle)] font-bold text-[14px]">Impact Simulé sur les 4 Familles Béton Préfabriqué (${ui.unit})</div>
+        <div class="overflow-x-auto"><table class="w-full exec-table border-collapse min-w-[640px]">
+          <thead><tr class="bg-[var(--card)]"><th class="py-2 px-4 text-left">Famille Béton</th><th class="py-2 px-2.5 text-right">CA Simulé</th><th class="py-2 px-2.5 text-right">Marge Actuelle</th><th class="py-2 px-2.5 text-right">Impact Net</th><th class="py-2 px-2.5 text-right">Marge Simulée</th><th class="py-2 px-4 text-right">Taux Simulé</th></tr></thead>
+          <tbody>${famRowsHtml}</tbody>
+        </table></div>
+      </div>` : ''}`;
   } else if (ui.scenariosTab === 'covenants') {
     const lev = Number(r26.levier || 0);
     const gearing = Number(r26.gearing || 0);
-    const icr = Number(r26.icr || 0);
+    const couv = Number(r26.couvInt || 0);
     const liqGen = Number(r26.liqGen || 0);
     const covs = [
-      { lbl: 'Levier Dette Nette / EBE', val: `${lev < 0 ? MINUS : ''}${Math.abs(lev).toFixed(2).replace('.', ',')}×`, target: '≤ 3,00×', ok: lev <= 3.0 },
-      { lbl: 'Gearing (Dette Nette / CP)', val: `${gearing < 0 ? MINUS : ''}${Math.abs(gearing).toFixed(1).replace('.', ',')} %`, target: '≤ 100 %', ok: gearing <= 100 },
-      { lbl: 'Couverture Intérêts (EBIT / Int.)', val: `${icr.toFixed(1).replace('.', ',')}×`, target: '≥ 4,0×', ok: icr >= 4.0 },
-      { lbl: 'Liquidité Générale (AC / PC)', val: `${liqGen.toFixed(2).replace('.', ',')}×`, target: '≥ 1,20×', ok: liqGen >= 1.2 },
+      {
+        lbl: 'Levier Dette Nette / EBE',
+        val: `${lev < 0 ? MINUS : ''}${Math.abs(lev).toFixed(2).replace('.', ',')}×`,
+        target: '≤ 3,00×',
+        ok: lev <= 3.0,
+        pct: Math.max(4, Math.min(100, ((lev + 1) / 4.5) * 100)),
+        headroom: lev <= 3.0 ? `Marge ${(3.0 - lev).toFixed(2).replace('.', ',')}×` : `Dépassement +${(lev - 3.0).toFixed(2).replace('.', ',')}×`,
+      },
+      {
+        lbl: 'Gearing (Dette Nette / CP)',
+        val: `${gearing < 0 ? MINUS : ''}${Math.abs(gearing).toFixed(1).replace('.', ',')} %`,
+        target: '≤ 100 %',
+        ok: gearing <= 100.0,
+        pct: Math.max(4, Math.min(100, Math.max(0, gearing) / 1.2)),
+        headroom: gearing <= 100 ? `Marge ${(100 - gearing).toFixed(0)} pts` : `Dépassement +${(gearing - 100).toFixed(0)} pts`,
+      },
+      {
+        lbl: 'Couverture Intérêts (EBE / Int.)',
+        val: `${couv.toFixed(1).replace('.', ',')}×`,
+        target: '≥ 4,0×',
+        ok: couv >= 4.0,
+        pct: Math.max(8, Math.min(100, (couv / 12.0) * 100)),
+        headroom: couv >= 4.0 ? `Confort +${(couv - 4.0).toFixed(1).replace('.', ',')}×` : `Déficit ${(4.0 - couv).toFixed(1).replace('.', ',')}×`,
+      },
+      {
+        lbl: 'Liquidité Générale (AC / PC)',
+        val: `${liqGen.toFixed(2).replace('.', ',')}×`,
+        target: '≥ 1,20×',
+        ok: liqGen >= 1.2,
+        pct: Math.max(8, Math.min(100, (liqGen / 2.5) * 100)),
+        headroom: liqGen >= 1.2 ? `Confort +${(liqGen - 1.2).toFixed(2).replace('.', ',')}×` : `Sous seuil ${(1.2 - liqGen).toFixed(2).replace('.', ',')}×`,
+      },
     ];
     body = `
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 text-xs">
-        ${covs.map(c => `<div class="surface-elevated rounded-2xl p-4 space-y-2">
-          <div class="font-semibold" style="color:var(--muted-foreground);">${c.lbl}</div>
-          <div class="text-2xl font-mono font-bold tabular">${c.val}</div>
+        ${covs.map(c => `<div class="surface-elevated rounded-2xl p-4 space-y-2.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="font-mono text-[11px]" style="color:var(--subtle-foreground);">Seuil ${c.target}</span>
-            <span class="px-2 py-0.5 rounded-full border font-semibold ${c.ok ? 'tint-success' : 'tint-error'}">${c.ok ? 'Conforme' : 'En alerte'}</span>
+            <span class="font-semibold" style="color:var(--muted-foreground);">${c.lbl}</span>
+            <span class="px-2 py-0.5 rounded-full border font-semibold ${c.ok ? 'tint-success' : 'tint-error'}">${c.ok ? 'OK' : 'Alerte'}</span>
+          </div>
+          <div class="text-2xl font-mono font-bold tabular">${c.val}</div>
+          <div class="h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${c.pct.toFixed(0)}%;background:${c.ok ? 'var(--success)' : 'var(--error)'};"></div></div>
+          <div class="flex items-center justify-between text-[11px] font-mono" style="color:var(--subtle-foreground);">
+            <span>Seuil ${c.target}</span>
+            <span style="color:${c.ok ? 'var(--success)' : 'var(--error)'};">${c.headroom}</span>
           </div>
         </div>`).join('')}
       </div>
-      <div class="surface-elevated rounded-2xl p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 text-xs">
-        <div>
-          <div class="font-bold text-[14px]">Marge de Sécurité Lignes Bancaires (AWB / BCP)</div>
-          <div class="mt-0.5" style="color:var(--muted-foreground);">Autorisé : <strong class="font-mono">${fmtMoney(totCap, true)}</strong> · Utilisé : <strong class="font-mono">${fmtMoney(totUsed, true)}</strong> · Disponible : <strong class="font-mono" style="color:var(--success);">${fmtMoney(margeLignes, true)}</strong></div>
+      <div class="surface-elevated rounded-2xl p-4 sm:p-5 space-y-3.5 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="font-bold text-[14px]">Marge de Sécurité Lignes Bancaires (AWB / BCP)</div>
+            <div class="mt-0.5" style="color:var(--muted-foreground);">Autorisé total : <strong class="font-mono">${fmtMoney(totCap, true)}</strong> · Utilisé : <strong class="font-mono">${fmtMoney(totUsed, true)}</strong> · Marge disponible : <strong class="font-mono" style="color:var(--success);">${fmtMoney(margeLignes, true)}</strong> (${totCap > 0 ? Math.round((margeLignes / totCap) * 100) : 0} % libre)</div>
+          </div>
+          <button onclick="appActions.openBanksTab()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Gérer lignes AWB / BCP →</button>
         </div>
-        <button onclick="appActions.openBanksTab()" class="px-3 h-8 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Gérer lignes AWB / BCP →</button>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+          ${facilities.map(bf => {
+            const cap = Math.max(1, Number(bf.fc_cap || 0) + Number(bf.lcn_cap || 0));
+            const used = Number(bf.fc_used || 0) + Number(bf.lcn_used || 0);
+            const disp = Math.max(0, cap - used);
+            const uPct = Math.min(100, Math.round((used / cap) * 100));
+            return `<div class="p-3.5 rounded-xl border border-[var(--card-border)] bg-[var(--card-subtle)] space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-bold">${escHtml(bf.bank_name)} (${escHtml(bf.bank_code)})</span>
+                <span class="font-mono font-semibold" style="color:${uPct > 80 ? 'var(--error)' : 'var(--success)'};">Dispo ${fmtMoney(disp, true)}</span>
+              </div>
+              <div class="h-2 rounded-full bg-[var(--background)] overflow-hidden"><div class="h-full rounded-full" style="width:${uPct}%;background:${uPct > 80 ? 'var(--error)' : 'var(--chart-1)'};"></div></div>
+              <div class="flex justify-between text-[11px] font-mono" style="color:var(--muted-foreground);">
+                <span>Utilisé ${fmtMoney(used, true)} (${uPct} %)</span>
+                <span>Autorisé ${fmtMoney(cap, true)} · Taux ${Number(bf.rate_pct || 0).toFixed(2).replace('.', ',')} %</span>
+              </div>
+            </div>`;
+          }).join('')}
+        </div>
       </div>`;
   } else {
     body = `
@@ -2231,7 +2431,13 @@ async function applyWorkspace(promise, toastMsg = '') {
 
 // -------------------- ACTIONS EXPOSÉES AU DOM --------------------
 window.appActions = {
-  navigate(id) { ui.fullPilotes = false; ui.activePillar = id; renderAll(); window.scrollTo({ top: 0, behavior: 'smooth' }); },
+  navigate(id) {
+    ui.fullPilotes = false;
+    ui.activePillar = id;
+    renderAll();
+    if (id === 'scenarios' && !ui.compareData) this.loadScenarioCompare();
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  },
   toggleSidebar() {
     ui.sbCollapsed = !ui.sbCollapsed;
     localStorage.setItem('menara_sb_collapsed', ui.sbCollapsed ? '1' : '0');
@@ -3595,6 +3801,105 @@ window.appActions = {
     ui.simAcier = 0;
     ui.simGasoil = 0;
     renderMain();
+  },
+  resetFullSim() {
+    ui.simCiment = 0;
+    ui.simAcier = 0;
+    ui.simGasoil = 0;
+    ui.simVolPrix = 0;
+    ui.simDsoDelta = 0;
+    ui.simDpoDelta = 0;
+    renderMain();
+  },
+  openCovenantsTab() {
+    ui.fullPilotes = false;
+    ui.activePillar = 'scenarios';
+    ui.scenariosTab = 'covenants';
+    renderAll();
+  },
+  async loadScenarioCompare(slugs = null) {
+    ui.compareLoading = true;
+    const target = slugs ?? ui.compareSlugs;
+    try {
+      const res = await api.compareScenarios(target);
+      ui.compareData = res;
+      ui.compareSlugs = (res.items || []).map(x => x.slug);
+    } catch (err) {
+      showToast(err.message || 'Erreur comparateur scénarios', true);
+    } finally {
+      ui.compareLoading = false;
+      if (ui.activePillar === 'scenarios') renderMain();
+    }
+  },
+  toggleCompareSlug(slug) {
+    const cur = [...(ui.compareSlugs || [])];
+    const idx = cur.indexOf(slug);
+    if (idx >= 0) {
+      if (cur.length <= 1) { showToast('Conservez au moins 1 scénario à comparer.'); return; }
+      cur.splice(idx, 1);
+    } else {
+      if (cur.length >= 3) cur.pop();
+      cur.push(slug);
+    }
+    ui.compareSlugs = cur;
+    this.loadScenarioCompare(cur);
+  },
+  async createStressPreset(presetId) {
+    try {
+      const res = await api.createStressPreset(presetId, ui.stressId);
+      const createdSlug = res.created_slug;
+      ui.ws = res;
+      const nextSlugs = [ui.ws.active_scenario.slug];
+      if (createdSlug && !nextSlugs.includes(createdSlug)) nextSlugs.push(createdSlug);
+      for (const s of ui.compareSlugs) {
+        if (nextSlugs.length < 3 && !nextSlugs.includes(s)) nextSlugs.push(s);
+      }
+      ui.compareSlugs = nextSlugs.slice(0, 3);
+      renderAll();
+      await this.loadScenarioCompare(ui.compareSlugs);
+      showToast('Scénario de stress créé et ajouté au comparateur');
+    } catch (err) {
+      showToast(err.message || 'Erreur création stress', true);
+    }
+  },
+  openSaveSimModal() {
+    const defName = `Simulation ${new Date().toISOString().slice(0, 10)}`;
+    this.openModal('Enregistrer la simulation comme scénario', `
+      <form onsubmit="appActions.submitSaveSim(event)" class="space-y-3 text-xs">
+        <p style="color:var(--muted-foreground);">Les 6 paramètres du simulateur (Ciment ${ui.simCiment} %, Acier ${ui.simAcier} %, Gasoil ${ui.simGasoil} %, Vol/Prix ${ui.simVolPrix} %, DSO ${ui.simDsoDelta >= 0 ? '+' : ''}${ui.simDsoDelta} j, DPO ${ui.simDpoDelta >= 0 ? '+' : ''}${ui.simDpoDelta} j) seront persistés dans SQLite.</p>
+        <label class="block space-y-1"><span class="font-semibold">Nom du scénario</span><input id="simScenName" required value="${escAttr(defName)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)]" /></label>
+        <div class="flex justify-end gap-2 pt-2">
+          <button type="button" onclick="appActions.closeModal()" class="px-3 h-8 rounded-lg border border-[var(--card-border)]">Annuler</button>
+          <button type="submit" class="px-3.5 h-8 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Enregistrer &amp; Comparer</button>
+        </div>
+      </form>`);
+  },
+  async submitSaveSim(e) {
+    e.preventDefault();
+    const name = (document.getElementById('simScenName')?.value || '').trim();
+    if (name.length < 2) return;
+    this.closeModal();
+    try {
+      const res = await api.saveSimulationScenario({
+        name,
+        sim_ciment: ui.simCiment,
+        sim_acier: ui.simAcier,
+        sim_gasoil: ui.simGasoil,
+        sim_vol_prix: ui.simVolPrix,
+        sim_dso_delta: ui.simDsoDelta,
+        sim_dpo_delta: ui.simDpoDelta,
+      }, ui.stressId);
+      const createdSlug = res.created_slug;
+      ui.ws = res;
+      ui.scenariosTab = 'comparateur';
+      const nextSlugs = [createdSlug, 'central'].filter(Boolean);
+      ui.compareSlugs = [...new Set(nextSlugs)].slice(0, 3);
+      renderAll();
+      await this.loadScenarioCompare(ui.compareSlugs);
+      showToast(`Scénario « ${name} » enregistré et activé`);
+    } catch (err) {
+      showToast(err.message || 'Erreur enregistrement simulation', true);
+    }
   },
   openAddBtpContractModal() {
     this.openModal('Nouveau Marché BTP & Retenue de Garantie (3423)', `

@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 import secrets
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
@@ -228,6 +229,20 @@ class ScenarioPatchReq(BaseModel):
 
 class ScenarioCloneReq(BaseModel):
     name: str
+
+
+class ScenarioPresetReq(BaseModel):
+    preset_id: str
+
+
+class ScenarioSimulateSaveReq(BaseModel):
+    name: str
+    sim_ciment: float = 0.0
+    sim_acier: float = 0.0
+    sim_gasoil: float = 0.0
+    sim_vol_prix: float = 0.0
+    sim_dso_delta: float = 0.0
+    sim_dpo_delta: float = 0.0
 
 
 class DailyPatchReq(BaseModel):
@@ -601,7 +616,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.2.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.3.0"}
 
 
 @app.post("/api/auth/login")
@@ -833,6 +848,188 @@ def clone_scenario(req: ScenarioCloneReq, stress_id: str = Query(default="ref"),
         )
         log_audit(conn, user, "SAVE_SCENARIO_VERSION", "SCENARIO", {"slug": slug, "name": name})
         return _build_workspace_payload(conn, user, stress_id=stress_id)
+
+
+@app.get("/api/scenarios/compare")
+def compare_scenarios(
+    slugs: str = Query(default=""),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> dict[str, Any]:
+    with get_conn() as conn:
+        all_rows = [dict(r) for r in conn.execute("SELECT * FROM scenarios ORDER BY is_active DESC, is_preset DESC, id ASC").fetchall()]
+        by_slug = {r["slug"]: r for r in all_rows}
+        requested = [s.strip() for s in slugs.split(",") if s.strip() and s.strip() in by_slug]
+        if not requested:
+            requested = [r["slug"] for r in all_rows[:3]]
+        selected = requested[:3]
+
+        daily = dict(conn.execute("SELECT * FROM daily_cash WHERE id = 1").fetchone())
+        closes_raw = [dict(r) for r in conn.execute("SELECT * FROM monthly_closes WHERE year = 2026 ORDER BY month_index").fetchall()]
+        frozen_map: dict[int, dict[str, Any]] = {}
+        for c in closes_raw:
+            if c["status"] == "CLOSED":
+                snap = json.loads(c["snapshot_json"] or "{}")
+                if snap:
+                    frozen_map[int(c["month_index"])] = snap
+
+        items = []
+        for sl in selected:
+            sc = _deserialize_scenario(by_slug[sl])
+            m = compute_60m(sc["pilotes"], frozen_months=frozen_map)
+            p13 = compute_13s(m, daily, sc["h13s"], "ref")
+            t26 = m["2026"]["totals"]
+            r26 = m["2026"]["ratios"]
+            lev = float(r26["levier"])
+            gear = float(r26["gearing"])
+            couv = float(r26["couvInt"])
+            liq = float(r26["liqGen"])
+            cov_flags = {
+                "levier_ok": lev <= 3.0,
+                "gearing_ok": gear <= 100.0,
+                "couv_int_ok": couv >= 4.0,
+                "liq_gen_ok": liq >= 1.2,
+            }
+            items.append({
+                "slug": sc["slug"],
+                "name": sc["name"],
+                "is_active": bool(sc["is_active"]),
+                "updated_at": sc["updated_at"],
+                "ca_2026": round(float(t26["ca"]), 2),
+                "ebe_2026": round(float(t26["ebe"]), 2),
+                "marge_ebe_pct": round(float(r26["margeEBE"]), 2),
+                "rn_2026": round(float(t26["rn"]), 2),
+                "rnf_2026": round(float(t26["rnf"]), 2),
+                "taux_is_pct": round(float(t26["tauxIS"]) * 100.0, 1),
+                "seuil_is_100m_crossed": bool(float(t26["rnf"]) >= 100_000_000.0),
+                "cash_s13": round(float(p13["closeEnd"]), 2),
+                "low_cash_13s": round(float(p13["lowCash"]), 2),
+                "low_week": p13["lowWeek"],
+                "bfr_days": round(float(r26["ccc"]), 1),
+                "dso": round(float(r26["dso"]), 1),
+                "dpo": round(float(r26["dpo"]), 1),
+                "levier": round(lev, 2),
+                "gearing": round(gear, 1),
+                "couv_int": round(couv, 1),
+                "liq_gen": round(liq, 2),
+                "covenants": cov_flags,
+                "covenants_ok": sum(1 for v in cov_flags.values() if v),
+            })
+
+        available = [{"slug": r["slug"], "name": r["name"], "is_active": bool(r["is_active"])} for r in all_rows]
+        return {"items": items, "available": available}
+
+
+STRESS_SCENARIO_SPECS: dict[str, dict[str, Any]] = {
+    "choc_intrants": {
+        "slug": "stress-choc-intrants",
+        "name": "Choc Ciment/Acier +10 %",
+        "desc": "Hausse de +10 % sur Ciment/Granulats (61211) et Acier Armatures (61212)",
+    },
+    "retard_clients": {
+        "slug": "stress-retard-clients",
+        "name": "Retard Clients +20 j",
+        "desc": "Décalage d'encaissement BTP de +20 jours sur le DSO Clients",
+    },
+    "croissance_12": {
+        "slug": "stress-croissance-12",
+        "name": "Croissance +12 %",
+        "desc": "Accélération commerciale +12 % sur le CA annuel",
+    },
+}
+
+
+@app.post("/api/scenarios/preset")
+def create_stress_preset_scenario(
+    req: ScenarioPresetReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    spec = STRESS_SCENARIO_SPECS.get(req.preset_id)
+    if not spec:
+        raise HTTPException(status_code=400, detail="Préréglage de stress inconnu (choc_intrants, retard_clients, croissance_12).")
+    with get_conn() as conn:
+        base_row = conn.execute("SELECT * FROM scenarios WHERE slug = 'central'").fetchone()
+        if not base_row:
+            base_row = _get_active_scenario_row(conn)
+        sc = _deserialize_scenario(dict(base_row))
+        pil = deepcopy(sc["pilotes"])
+        if req.preset_id == "choc_intrants":
+            pil["a61211"] = round(float(pil.get("a61211", 25.2)) * 1.10, 3)
+            pil["a61212"] = round(float(pil.get("a61212", 10.5)) * 1.10, 3)
+        elif req.preset_id == "retard_clients":
+            pil["dso"] = round(float(pil.get("dso", 74.0)) + 20.0, 1)
+        elif req.preset_id == "croissance_12":
+            pil["growth"] = 12.0
+
+        slug = spec["slug"]
+        name = spec["name"]
+        existing = conn.execute("SELECT id FROM scenarios WHERE slug = ?", (slug,)).fetchone()
+        if existing:
+            conn.execute(
+                "UPDATE scenarios SET name=?, pilotes_json=?, updated_at=?, updated_by=? WHERE id=?",
+                (name, json.dumps(pil), now_iso(), user["full_name"], existing["id"]),
+            )
+        else:
+            conn.execute(
+                """INSERT INTO scenarios(
+                    slug, name, is_active, is_preset, pilotes_json, h13s_json,
+                    ar_profile_json, ap_profile_json, budget_2026_json, reconcil_json,
+                    updated_at, updated_by
+                ) VALUES (?,?,0,0,?,?,?,?,?,?,?,?)""",
+                (
+                    slug, name, json.dumps(pil), json.dumps(sc["h13s"]), json.dumps(sc["ar_profile"]),
+                    json.dumps(sc["ap_profile"]), json.dumps(sc["budget_2026"]), json.dumps(sc["reconcil"]),
+                    now_iso(), user["full_name"],
+                ),
+            )
+        log_audit(conn, user, "CREATE_STRESS_PRESET", "SCENARIO", {"preset_id": req.preset_id, "slug": slug})
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        ws["created_slug"] = slug
+        return ws
+
+
+@app.post("/api/scenarios/save-simulation")
+def save_simulation_scenario(
+    req: ScenarioSimulateSaveReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    name = req.name.strip()
+    if len(name) < 2:
+        raise HTTPException(status_code=400, detail="Nom de scénario trop court.")
+    base_slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "simulation"
+    with get_conn() as conn:
+        cur = _deserialize_scenario(_get_active_scenario_row(conn))
+        pil = deepcopy(cur["pilotes"])
+        pil["a61211"] = round(max(1.0, float(pil.get("a61211", 25.2)) * (1.0 + req.sim_ciment / 100.0)), 3)
+        pil["a61212"] = round(max(1.0, float(pil.get("a61212", 10.5)) * (1.0 + req.sim_acier / 100.0)), 3)
+        pil["e6241"] = round(max(0.1, float(pil.get("e6241", 0.92)) * (1.0 + req.sim_gasoil / 100.0)), 3)
+        pil["growth"] = round(float(pil.get("growth", 6.0)) + req.sim_vol_prix, 2)
+        pil["dso"] = round(max(15.0, float(pil.get("dso", 74.0)) + req.sim_dso_delta), 1)
+        pil["dpo"] = round(max(15.0, float(pil.get("dpo", 45.0)) + req.sim_dpo_delta), 1)
+
+        slug = base_slug
+        n = 2
+        while conn.execute("SELECT 1 FROM scenarios WHERE slug = ?", (slug,)).fetchone():
+            slug = f"{base_slug}-{n}"
+            n += 1
+        conn.execute("UPDATE scenarios SET is_active = 0")
+        conn.execute(
+            """INSERT INTO scenarios(
+                slug, name, is_active, is_preset, pilotes_json, h13s_json,
+                ar_profile_json, ap_profile_json, budget_2026_json, reconcil_json,
+                updated_at, updated_by
+            ) VALUES (?,?,1,0,?,?,?,?,?,?,?,?)""",
+            (
+                slug, name, json.dumps(pil), json.dumps(cur["h13s"]), json.dumps(cur["ar_profile"]),
+                json.dumps(cur["ap_profile"]), json.dumps(cur["budget_2026"]), json.dumps(cur["reconcil"]),
+                now_iso(), user["full_name"],
+            ),
+        )
+        log_audit(conn, user, "SAVE_SIMULATION_SCENARIO", "SCENARIO", {"slug": slug, "name": name})
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        ws["created_slug"] = slug
+        return ws
 
 
 @app.patch("/api/daily")
