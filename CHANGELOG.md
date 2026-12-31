@@ -2,6 +2,19 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [3.3.0] — 2026-12-31 (PR #12 — Phase 2 Scénarios & Covenants)
+### Ajouté
+- **Comparateur Multi-Scénarios côte à côte (`GET /api/scenarios/compare` & `POST /api/scenarios/preset`)** (`backend/main.py`, `frontend/api.js`, `frontend/app.js`) :
+  - Comparaison jusqu'à 3 scénarios persistés côte à côte : CA HT, EBE MDH & %, Résultat Net, Trésorerie S13, Point Bas 13S, BFR en jours, Levier Dette Nette/EBE, franchissement Seuil IS 100 MDH et conformité Covenants.
+  - Boutons 1-clic de création de scénarios de stress prédéfinis : *Choc Ciment/Acier +10 %*, *Retard Clients +20 j*, *Croissance +12 %*.
+- **Simulateur Industriel Complet (`POST /api/scenarios/save-simulation`)** (`Scénarios & Conseil → Simulateur Industriel`) :
+  - 6 curseurs temps réel : **Ciment/Granulats**, **Acier**, **Gasoil**, **Volumes/Prix %**, **DSO Clients**, **DPO Fournisseurs**.
+  - Impact immédiat sur les **4 familles béton**, l'**EBE annuel**, le **BFR** et le **Cash 13S**, avec bouton **« Enregistrer comme scénario »**.
+- **Suivi Visuel des 4 Covenants Bancaires & Lignes AWB/BCP** (`Scénarios & Conseil → Covenants & Financement` + bandeau résumé dans `Performance & Marges`) :
+  - Jauges visuelles pour **Levier ≤ 3,0×**, **Gearing ≤ 100 %**, **Couverture Intérêts ≥ 4,0×**, **Liquidité Générale ≥ 1,2×** et marge de sécurité par banque AWB/BCP.
+- **Tests unitaires** : ajout de `test_phase2_scenarios_compare_stress_presets_and_save_simulation` (`26/26`).
+- **Cache-busting frontend** : passage à `?v=20` et `/api/health` → `3.3.0`.
+
 ## [3.2.0] — 2026-12-31 (PR #11 — Phase 1 Pure DAF)
 ### Refondu & Épuré
 - **Navigation « Pure DAF » en 4 piliers exécutifs** (`frontend/index.html`, `frontend/app.js`) :

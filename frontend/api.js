@@ -65,6 +65,16 @@ export const api = {
   cloneScenario(name, stressId = 'ref') {
     return this.request(`/api/scenarios/clone?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: { name } });
   },
+  compareScenarios(slugs = []) {
+    const q = slugs.length ? `?slugs=${encodeURIComponent(slugs.join(','))}` : '';
+    return this.request(`/api/scenarios/compare${q}`);
+  },
+  createStressPreset(presetId, stressId = 'ref') {
+    return this.request(`/api/scenarios/preset?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: { preset_id: presetId } });
+  },
+  saveSimulationScenario(payload, stressId = 'ref') {
+    return this.request(`/api/scenarios/save-simulation?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
   patchDaily(payload) {
     return this.request('/api/daily', { method: 'PATCH', body: payload });
   },
