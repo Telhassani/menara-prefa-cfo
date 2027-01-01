@@ -36,7 +36,12 @@ if [ "$LOCAL_SHA" != "$REMOTE_SHA" ]; then
 fi
 
 if LIVE_JSON="$(curl -sf --max-time 8 "$LIVE_URL" 2>/dev/null)"; then
-  LIVE_SUMMARY="$(echo "$LIVE_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); print(f"v{d.get(\"version\",\"?\")} | ?v={d.get(\"asset_version\",\"?\")} | commit={d.get(\"commit\",\"n/a\")}")')"
+  LIVE_SUMMARY="$(echo "$LIVE_JSON" | python3 - <<'PY'
+import json, sys
+d = json.load(sys.stdin)
+print(f"v{d.get('version', '?')} | ?v={d.get('asset_version', '?')} | commit={d.get('commit', 'n/a')}")
+PY
+)"
   echo "  VPS live     : $LIVE_SUMMARY ($LIVE_URL)"
 else
   echo "  VPS live     : injoignable ($LIVE_URL — vérifier Tailscale/réseau)"
