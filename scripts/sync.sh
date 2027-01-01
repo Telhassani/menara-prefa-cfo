@@ -36,9 +36,9 @@ if [ "$LOCAL_SHA" != "$REMOTE_SHA" ]; then
 fi
 
 if LIVE_JSON="$(curl -sf --max-time 8 "$LIVE_URL" 2>/dev/null)"; then
-  LIVE_SUMMARY="$(echo "$LIVE_JSON" | python3 - <<'PY'
-import json, sys
-d = json.load(sys.stdin)
+  LIVE_SUMMARY="$(LIVE_JSON="$LIVE_JSON" python3 - <<'PY'
+import json, os
+d = json.loads(os.environ["LIVE_JSON"])
 print(f"v{d.get('version', '?')} | ?v={d.get('asset_version', '?')} | commit={d.get('commit', 'n/a')}")
 PY
 )"
