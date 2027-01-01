@@ -75,6 +75,9 @@ export const api = {
   saveSimulationScenario(payload, stressId = 'ref') {
     return this.request(`/api/scenarios/save-simulation?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
   },
+  quickInitOnboarding(payload, stressId = 'ref') {
+    return this.request(`/api/onboarding/quick-init?stress_id=${encodeURIComponent(stressId)}`, { method: 'POST', body: payload });
+  },
   patchDaily(payload) {
     return this.request('/api/daily', { method: 'PATCH', body: payload });
   },

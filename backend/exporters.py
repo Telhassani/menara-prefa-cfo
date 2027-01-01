@@ -419,11 +419,15 @@ def build_default_executive_summary(ws: dict[str, Any]) -> str:
     ca_var_s = f"{ca_var:+.1f}".replace(".", ",")
     ebe_pct_s = f"{r26['margeEBE']:.1f}".replace(".", ",")
 
+    lcn_sum = ws.get("lcn_summary") or {}
+    impayes_cnt = int(lcn_sum.get("impaye_count") or 0)
+    impayes_mad = float(lcn_sum.get("impaye_mad") or 0.0)
     lines = [
-        f"• Trajectoire {sc_name} 2026P : CA HT de {_mdh_fr(t26['ca'])} ({ca_var_s} % vs 2025R), EBE de {_mdh_fr(t26['ebe'])} (marge {ebe_pct_s} %) et Résultat Net de {_mdh_fr(t26['rn'])}.",
-        f"• Trésorerie 13 Semaines : point bas à {_mdh_fr(p13_ref['lowCash'])} ({p13_ref['lowWeek']}) et clôture S13 à {_mdh_fr(p13_ref['closeEnd'])}, sécurisés par les lignes AWB / BCP ({_mdh_fr(ws['active_scenario']['h13s'].get('ligneBancaire', 45e6))}).",
-        f"• Conformité Maroc (LF 50-25 & Loi 69-21) : RNF 2026P à {_mdh_fr(t26['rnf'])} (taux IS {int(t26['tauxIS'] * 100)} %), {len(unpaid69)} facture(s) Loi 69-21 ouverte(s) S1 ({_mdh_fr(exp69)}).",
-        f"• Gouvernance & priorités : {closed_cnt}/12 clôtures mensuelles figées, DSO à {round(r26['dso'])} j / CCC à {round(r26['ccc'])} j — priorité au recouvrement BTP et au rapprochement quotidien AWB/BCP.",
+        f"• Faits marquants ({sc_name} 2026P) : CA HT de {_mdh_fr(t26['ca'])} ({ca_var_s} % vs 2025R), EBE de {_mdh_fr(t26['ebe'])} (marge {ebe_pct_s} %), Résultat Net de {_mdh_fr(t26['rn'])} et {closed_cnt}/12 clôtures mensuelles figées.",
+        f"• Risques cash / DSO : point bas 13S à {_mdh_fr(p13_ref['lowCash'])} ({p13_ref['lowWeek']}), clôture S13 à {_mdh_fr(p13_ref['closeEnd'])}, DSO à {round(r26['dso'])} j (CCC {round(r26['ccc'])} j), {len(unpaid69)} facture(s) Loi 69-21 S1 ({_mdh_fr(exp69)}) et {impayes_cnt} impayé(s) LCN ({_mdh_fr(impayes_mad)}).",
+        f"• Arbitrage 1 — Cash & Recouvrement : sécuriser les encaissements BTP > 60 j et activer si besoin les lignes AWB / BCP ({_mdh_fr(ws['active_scenario']['h13s'].get('ligneBancaire', 45e6))}).",
+        f"• Arbitrage 2 — Marges & Fiscalité : protéger la marge matières sur les 4 familles béton et piloter le seuil IS 100 MDH (RNF 2026P : {_mdh_fr(t26['rnf'])}, IS {int(t26['tauxIS'] * 100)} %).",
+        "• Arbitrage 3 — Gouvernance : maintenir le rapprochement quotidien AWB/BCP et valider les covenants bancaires avant comité trimestriel.",
     ]
     return "\n".join(lines)
 
@@ -1050,5 +1054,235 @@ def export_conseil_pptx(ws: dict[str, Any], executive_summary: str = "") -> byte
     out = io.BytesIO()
     prs.save(out)
     return out.getvalue()
+
+
+def export_dossier_banque_pptx(ws: dict[str, Any]) -> bytes:
+    """Génère le Dossier Banques AWB / BCP (6 slides 16:9) : Position cash, 13S + Stress, Lignes, LCN & Covenants."""
+    from pptx import Presentation
+    from pptx.dml.color import RGBColor
+    from pptx.enum.shapes import MSO_SHAPE
+    from pptx.enum.text import PP_ALIGN
+    from pptx.util import Inches, Pt
+
+    prs = Presentation()
+    prs.slide_width = Inches(13.333)
+    prs.slide_height = Inches(7.5)
+    blank = prs.slide_layouts[6]
+
+    NAVY = RGBColor(0x0F, 0x3D, 0x5E)
+    DARK = RGBColor(0x0F, 0x17, 0x2A)
+    MUTED = RGBColor(0x47, 0x55, 0x69)
+    BG = RGBColor(0xF8, 0xFA, 0xFC)
+    WHITE = RGBColor(0xFF, 0xFF, 0xFF)
+    BORDER = RGBColor(0xCB, 0xD5, 0xE1)
+    EMERALD = RGBColor(0x05, 0x96, 0x69)
+    AMBER = RGBColor(0xD9, 0x77, 0x06)
+    CRIMSON = RGBColor(0xDC, 0x26, 0x26)
+
+    daily = ws["daily"]
+    h13s = ws["active_scenario"]["h13s"]
+    p13_ref = ws["plan13_ref"]
+    p13_comb = ws["plan13"]
+    sc_name = ws["active_scenario"]["name"]
+    r26 = ws["model"]["2026"]["ratios"]
+    t26 = ws["model"]["2026"]["totals"]
+    facilities = ws.get("bank_facilities") or []
+    lcns = ws.get("lcn_portfolio") or []
+    lcn_sum = ws.get("lcn_summary") or {}
+
+    def _bg(slide, color=BG):
+        fill = slide.background.fill
+        fill.solid()
+        fill.fore_color.rgb = color
+
+    def _header(slide, num: int, title: str, subtitle: str):
+        _bg(slide, BG)
+        bar = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(0), Inches(0), Inches(13.333), Inches(1.05))
+        bar.fill.solid()
+        bar.fill.fore_color.rgb = NAVY
+        bar.line.fill.background()
+        tb = slide.shapes.add_textbox(Inches(0.6), Inches(0.18), Inches(10.8), Inches(0.75))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p = tf.paragraphs[0]
+        p.text = title
+        p.font.size = Pt(22)
+        p.font.bold = True
+        p.font.color.rgb = WHITE
+        p2 = tf.add_paragraph()
+        p2.text = subtitle
+        p2.font.size = Pt(11)
+        p2.font.color.rgb = RGBColor(0xCB, 0xD5, 0xE1)
+
+        foot = slide.shapes.add_textbox(Inches(0.6), Inches(7.08), Inches(12.1), Inches(0.3))
+        fp = foot.text_frame.paragraphs[0]
+        fp.text = f"Menara Préfa Global — Dossier Banques AWB / BCP · Scénario {sc_name}   |   Slide {num}/6"
+        fp.font.size = Pt(9.5)
+        fp.font.color.rgb = MUTED
+
+    def _card(slide, x, y, w, h, title, big_val, sub, accent=NAVY):
+        shp = slide.shapes.add_shape(MSO_SHAPE.ROUNDED_RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(h))
+        shp.fill.solid()
+        shp.fill.fore_color.rgb = WHITE
+        shp.line.color.rgb = BORDER
+        shp.line.width = Pt(1)
+        stripe = slide.shapes.add_shape(MSO_SHAPE.RECTANGLE, Inches(x), Inches(y), Inches(w), Inches(0.08))
+        stripe.fill.solid()
+        stripe.fill.fore_color.rgb = accent
+        stripe.line.fill.background()
+        tb = slide.shapes.add_textbox(Inches(x + 0.18), Inches(y + 0.18), Inches(w - 0.36), Inches(h - 0.28))
+        tf = tb.text_frame
+        tf.word_wrap = True
+        p0 = tf.paragraphs[0]
+        p0.text = title
+        p0.font.size = Pt(11)
+        p0.font.bold = True
+        p0.font.color.rgb = MUTED
+        p1 = tf.add_paragraph()
+        p1.text = big_val
+        p1.font.size = Pt(22)
+        p1.font.bold = True
+        p1.font.color.rgb = DARK
+        p2 = tf.add_paragraph()
+        p2.text = sub
+        p2.font.size = Pt(10)
+        p2.font.color.rgb = accent
+
+    def _table(slide, x, y, w, h, headers, rows):
+        tbl_shape = slide.shapes.add_table(len(rows) + 1, len(headers), Inches(x), Inches(y), Inches(w), Inches(h))
+        tbl = tbl_shape.table
+        for ci, hd in enumerate(headers):
+            c = tbl.cell(0, ci)
+            c.text = str(hd)
+            c.fill.solid()
+            c.fill.fore_color.rgb = NAVY
+            for p in c.text_frame.paragraphs:
+                p.font.size = Pt(10)
+                p.font.bold = True
+                p.font.color.rgb = WHITE
+                p.alignment = PP_ALIGN.RIGHT if ci > 1 else PP_ALIGN.LEFT
+        for ri, rvals in enumerate(rows, start=1):
+            for ci, val in enumerate(rvals):
+                c = tbl.cell(ri, ci)
+                c.text = str(val)
+                c.fill.solid()
+                c.fill.fore_color.rgb = WHITE if ri % 2 == 1 else BG
+                for p in c.text_frame.paragraphs:
+                    p.font.size = Pt(9.5)
+                    p.font.color.rgb = DARK
+                    p.alignment = PP_ALIGN.RIGHT if ci > 1 else PP_ALIGN.LEFT
+
+    # SLIDE 1 — COUVERTURE DOSSIER BANQUES
+    s1 = prs.slides.add_slide(blank)
+    _bg(s1, NAVY)
+    tb1 = s1.shapes.add_textbox(Inches(0.9), Inches(1.8), Inches(11.5), Inches(3.8))
+    tf1 = tb1.text_frame
+    tf1.word_wrap = True
+    p = tf1.paragraphs[0]
+    p.text = "MENARA PRÉFA GLOBAL"
+    p.font.size = Pt(16)
+    p.font.bold = True
+    p.font.color.rgb = RGBColor(0x93, 0xC5, 0xFD)
+    p2 = tf1.add_paragraph()
+    p2.text = "Dossier Partenaires Bancaires — AWB & BCP"
+    p2.font.size = Pt(36)
+    p2.font.bold = True
+    p2.font.color.rgb = WHITE
+    p3 = tf1.add_paragraph()
+    p3.text = f"Position Cash · Courbe 13 Semaines & Stress Test · Lignes · Portefeuille LCN · Covenants\nScénario actif : {sc_name}   |   CA 2026P : {_mdh_fr(t26['ca'])}   |   EBE : {_mdh_fr(t26['ebe'])}"
+    p3.font.size = Pt(14)
+    p3.font.color.rgb = RGBColor(0xCB, 0xD5, 0xE1)
+
+    # SLIDE 2 — POSITION CASH CONSOLIDÉE
+    s2 = prs.slides.add_slide(blank)
+    _header(s2, 2, "Position Cash Consolidée & Liquidité Matinale", "Soldes AWB, BCP, Caisse usine, remises LCN et lignes confirmées")
+    tot_matin = float(daily["awb_matin"]) + float(daily["bcp_matin"]) + float(daily["caisse_matin"])
+    solde_soir = tot_matin + float(daily["lcn_remise_jour"]) - float(daily["virements_attente"])
+    liq_tot = solde_soir + float(h13s.get("ligneBancaire", 45e6))
+    _card(s2, 0.6, 1.4, 3.8, 1.75, "Attijariwafa Bank (AWB)", _mdh_fr(daily["awb_matin"]), "Compte courant principal Marrakech", NAVY)
+    _card(s2, 4.75, 1.4, 3.8, 1.75, "Banque Populaire (BCP)", _mdh_fr(daily["bcp_matin"]), "Compte courant & escompte", EMERALD)
+    _card(s2, 8.9, 1.4, 3.8, 1.75, "Liquidité Totale Incl. Lignes", _mdh_fr(liq_tot), f"Cash soir {_mdh_fr(solde_soir)} + Lignes {_mdh_fr(h13s.get('ligneBancaire', 45e6))}", NAVY)
+    _table(
+        s2, 0.6, 3.5, 12.1, 2.8,
+        ["Composante Trésorerie", "Banque / Nature", "Montant (MDH)"],
+        [
+            ["Solde matinal AWB", "514100 · Attijariwafa Bank", _mdh_fr(daily["awb_matin"])],
+            ["Solde matinal BCP", "514200 · Banque Populaire", _mdh_fr(daily["bcp_matin"])],
+            ["Caisse usine Marrakech", "516100 · Caisse centrale", _mdh_fr(daily["caisse_matin"])],
+            ["Remises LCN du jour (+)", "Effets remis à l'encaissement", _mdh_fr(daily["lcn_remise_jour"])],
+            ["Virements en attente (−)", "Ordres émis en cours", _mdh_fr(daily["virements_attente"])],
+            ["SOLDE SOIR CONSOLIDÉ", "Hors lignes confirmées", _mdh_fr(solde_soir)],
+        ],
+    )
+
+    # SLIDE 3 — COURBE 13 SEMAINES & STRESS TEST
+    s3 = prs.slides.add_slide(blank)
+    _header(s3, 3, "Plan de Trésorerie 13 Semaines & Stress Test", f"Horizon glissant S1 → S13 · Plancher DAF : {_mdh_fr(h13s.get('plancher', 15e6))}")
+    _card(s3, 0.6, 1.4, 3.8, 1.65, f"Point Bas Référence ({p13_ref['lowWeek']})", _mdh_fr(p13_ref["lowCash"]), "Au-dessus du plancher" if p13_ref["lowCash"] >= h13s.get("plancher", 15e6) else "Sous plancher", EMERALD if p13_ref["lowCash"] >= h13s.get("plancher", 15e6) else CRIMSON)
+    _card(s3, 4.75, 1.4, 3.8, 1.65, "Clôture S13 Référence", _mdh_fr(p13_ref["closeEnd"]), f"Ouverture S1 : {_mdh_fr(p13_ref['openInit'])}", NAVY)
+    _card(s3, 8.9, 1.4, 3.8, 1.65, f"Point Bas Stress ({p13_comb['lowWeek']})", _mdh_fr(p13_comb["lowCash"]), f"Besoin max mobilisable : {_mdh_fr(p13_comb['maxBesoin'])}", AMBER)
+    s_rows = []
+    for idx in (0, 2, 4, 6, 8, 10, 12):
+        r_ref = p13_ref["rows"][idx]
+        r_st = p13_comb["rows"][idx]
+        s_rows.append([r_ref["id"], r_ref["d"], _mdh_fr(r_ref["totEnc"]), _mdh_fr(r_ref["totDec"]), _mdh_fr(r_ref["close"]), _mdh_fr(r_st["close"])])
+    _table(s3, 0.6, 3.35, 12.1, 3.3, ["Semaine", "Période", "Encaissements", "Décaissements", "Solde Réf.", "Solde Stress"], s_rows)
+
+    # SLIDE 4 — LIGNES AUTORISÉES / UTILISÉES (AWB / BCP)
+    s4 = prs.slides.add_slide(blank)
+    _header(s4, 4, "Lignes Bancaires Autorisées, Utilisées & Marge de Sécurité", "Suivi des facilités de caisse, plafonds d'escompte LCN et cautions BTP")
+    tot_cap = sum(float(b.get("fc_cap", 0)) + float(b.get("lcn_cap", 0)) for b in facilities)
+    tot_used = sum(float(b.get("fc_used", 0)) + float(b.get("lcn_used", 0)) for b in facilities)
+    tot_disp = max(0.0, tot_cap - tot_used)
+    _card(s4, 0.6, 1.4, 3.8, 1.65, "Autorisé Total", _mdh_fr(tot_cap), f"{len(facilities)} établissement(s)", NAVY)
+    _card(s4, 4.75, 1.4, 3.8, 1.65, "Utilisé Actuel", _mdh_fr(tot_used), f"Taux d'utilisation : {round((tot_used / max(1.0, tot_cap)) * 100)} %", AMBER)
+    _card(s4, 8.9, 1.4, 3.8, 1.65, "Marge de Sécurité Disponible", _mdh_fr(tot_disp), "Mobilisable à 48h", EMERALD)
+    f_rows = [
+        [
+            f"{b.get('bank_name')} ({b.get('bank_code')})",
+            f"{float(b.get('rate_pct', 0)):.2f} %".replace(".", ","),
+            _mdh_fr(float(b.get("fc_used", 0)) + float(b.get("lcn_used", 0))),
+            _mdh_fr(float(b.get("fc_cap", 0)) + float(b.get("lcn_cap", 0))),
+            _mdh_fr(max(0.0, (float(b.get("fc_cap", 0)) + float(b.get("lcn_cap", 0))) - (float(b.get("fc_used", 0)) + float(b.get("lcn_used", 0))))),
+            _mdh_fr(float(b.get("cautions", 0))),
+        ]
+        for b in facilities[:8]
+    ]
+    _table(s4, 0.6, 3.35, 12.1, 3.2, ["Banque", "Taux", "Utilisé", "Autorisé", "Disponible", "Cautions"], f_rows or [["Aucune ligne", "—", "0", "0", "0", "0"]])
+
+    # SLIDE 5 — PORTEFEUILLE LCN & IMPAYÉS
+    s5 = prs.slides.add_slide(blank)
+    _header(s5, 5, "Portefeuille LCN / Effets de Commerce & Impayés", "Suivi des effets mobilisables, encours escomptés, agios et incidents")
+    _card(s5, 0.6, 1.4, 2.85, 1.6, "En Portefeuille", _mdh_fr(lcn_sum.get("en_portefeuille_mad", 0)), "Mobilisable escompte", NAVY)
+    _card(s5, 3.68, 1.4, 2.85, 1.6, "Escompté", _mdh_fr(lcn_sum.get("escompte_mad", 0)), "AWB / BCP", AMBER)
+    _card(s5, 6.76, 1.4, 2.85, 1.6, "Impayés LCN", _mdh_fr(lcn_sum.get("impaye_mad", 0)), f"{int(lcn_sum.get('impaye_count', 0))} effet(s) impayé(s)", CRIMSON if int(lcn_sum.get("impaye_count", 0)) > 0 else EMERALD)
+    _card(s5, 9.84, 1.4, 2.85, 1.6, "Agios Estimés", _mdh_fr(lcn_sum.get("agios_estimes_mad", 0)), "Coût d'escompte", MUTED)
+    l_rows = [
+        [str(x.get("ref_effet", "")), str(x.get("tireur", "")), str(x.get("banque", "")), str(x.get("echeance", "")), _mdh_fr(x.get("montant_mad", 0)), str(x.get("statut", ""))]
+        for x in lcns[:8]
+    ]
+    _table(s5, 0.6, 3.3, 12.1, 3.3, ["Réf. Effet", "Tireur (Client)", "Banque", "Échéance", "Montant", "Statut"], l_rows or [["Aucun effet", "—", "—", "—", "0", "—"]])
+
+    # SLIDE 6 — TABLEAU DES 4 COVENANTS BANCAIRES
+    s6 = prs.slides.add_slide(blank)
+    _header(s6, 6, "Conformité des 4 Covenants Bancaires (2026P)", "Engagements financiers Menara Préfa Global vis-à-vis du pool bancaire AWB / BCP")
+    lev = float(r26["levier"])
+    gear = float(r26["gearing"])
+    couv = float(r26["couvInt"])
+    liq = float(r26["liqGen"])
+    cov_rows = [
+        ["Levier (Dette Nette / EBE)", "≤ 3,00×", f"{lev:.2f}×".replace(".", ","), "CONFORME" if lev <= 3.0 else "ALERTE"],
+        ["Gearing (Dette Nette / Capitaux Propres)", "≤ 100 %", f"{gear:.1f} %".replace(".", ","), "CONFORME" if gear <= 100.0 else "ALERTE"],
+        ["Couverture des Intérêts (EBE / Intérêts)", "≥ 4,0×", f"{couv:.1f}×".replace(".", ","), "CONFORME" if couv >= 4.0 else "ALERTE"],
+        ["Liquidité Générale (Actif Circ. / Passif Circ.)", "≥ 1,20×", f"{liq:.2f}×".replace(".", ","), "CONFORME" if liq >= 1.2 else "ALERTE"],
+    ]
+    _table(s6, 0.6, 1.5, 12.1, 3.2, ["Covenant Bancaire", "Seuil Contractuel", "Réalisé / 2026P", "Statut"], cov_rows)
+    ok_cnt = sum(1 for r in cov_rows if r[3] == "CONFORME")
+    _card(s6, 0.6, 5.05, 12.1, 1.55, "Conclusion Direction Financière", f"{ok_cnt}/4 Covenants Conformes — Situation Financière Maîtrisée", f"Trésorerie Nette 2026P : {_mdh_fr(t26['tn'])} · EBE : {_mdh_fr(t26['ebe'])} · Marge disponible lignes : {_mdh_fr(tot_disp)}", EMERALD if ok_cnt == 4 else CRIMSON)
+
+    out = io.BytesIO()
+    prs.save(out)
+    return out.getvalue()
+
 
 
