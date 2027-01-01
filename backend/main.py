@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import secrets
 from copy import deepcopy
@@ -628,9 +629,46 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 # API Endpoints
 # ---------------------------------------------------------------------------
+def _detect_runtime_meta() -> dict[str, Any]:
+    asset_version = ""
+    idx_path = Path(__file__).resolve().parent.parent / "frontend" / "index.html"
+    try:
+        m = re.search(r"\?v=(\d+)", idx_path.read_text(encoding="utf-8"))
+        if m:
+            asset_version = m.group(1)
+    except OSError:
+        pass
+
+    commit = (os.environ.get("MENARA_COMMIT_SHA") or "").strip()
+    if not commit:
+        try:
+            import subprocess
+
+            out = subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"],
+                cwd=str(Path(__file__).resolve().parent.parent),
+                stderr=subprocess.DEVNULL,
+                timeout=2,
+            )
+            commit = out.decode("utf-8").strip()
+        except Exception:
+            commit = ""
+
+    meta: dict[str, Any] = {
+        "status": "ok",
+        "entity": "Menara Préfa Global",
+        "version": "3.4.0",
+    }
+    if asset_version:
+        meta["asset_version"] = asset_version
+    if commit:
+        meta["commit"] = commit
+    return meta
+
+
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.4.0"}
+    return _detect_runtime_meta()
 
 
 @app.post("/api/auth/login")
