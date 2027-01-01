@@ -1,13 +1,13 @@
-import { api } from './api.js?v=20';
-import { sparkSVG, renderComboChartSVG, render13SChartSVG } from './charts.js?v=20';
-import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=20';
+import { api } from './api.js?v=21';
+import { sparkSVG, renderComboChartSVG, render13SChartSVG } from './charts.js?v=21';
+import { RATIO_META, RATIO_PACKS, ALL_RATIO_KEYS, renderRatiosModule, renderRatioDetailDrawerContent } from './ratios.js?v=21';
 import {
   getContextualChips,
   renderCopilotHeader,
   renderCopilotMessagesHTML,
   renderCopilotSettingsPanel,
   renderCopilotThreadsBar,
-} from './copilot.js?v=20';
+} from './copilot.js?v=21';
 
 const YEARS = [2024, 2025, 2026, 2027, 2028];
 const MONTHS_FR = ['Jan', 'Fév', 'Mar', 'Avr', 'Mai', 'Juin', 'Juil', 'Août', 'Sep', 'Oct', 'Nov', 'Déc'];
@@ -115,6 +115,9 @@ const ui = {
   compareSlugs: [],
   compareData: null,
   compareLoading: false,
+  briefingDraft: '',
+  briefingSource: '',
+  briefingBusy: false,
   ctrlFilter: 'Tous',
   lastImportReport: null,
   importStep: 1,
@@ -1769,26 +1772,45 @@ function renderScenarios() {
         <div class="surface-elevated rounded-2xl p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <span class="px-2 py-0.5 rounded-full border tint-primary font-semibold">Comité Direction / Holding</span>
-            <span class="font-mono" style="color:var(--subtle-foreground);">.pptx · .xlsx · PDF</span>
+            <span class="font-mono" style="color:var(--subtle-foreground);">8 slides .pptx · .xlsx</span>
           </div>
           <h2 class="text-base font-bold">Pack DG / Menara Holding</h2>
-          <p class="leading-relaxed" style="color:var(--muted-foreground);">Présentation exécutive 8 slides PowerPoint aux couleurs Menara Holding + classeur Excel CGNC 7 onglets avec formules dynamiques.</p>
+          <p class="leading-relaxed" style="color:var(--muted-foreground);">Présentation exécutive 8 slides PowerPoint aux couleurs Menara Holding (incluant votre Briefing IA en Slide 8) + classeur Excel CGNC 7 onglets avec formules dynamiques.</p>
           <div class="flex flex-wrap gap-2 pt-1">
-            <button onclick="appActions.openExportStudio()" class="px-3.5 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Ouvrir Studio Pack Conseil</button>
-            <button onclick="appActions.downloadCgncXlsx()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Excel CGNC (.xlsx)</button>
+            <button onclick="appActions.downloadPackDgWithBriefing()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.down} Pack DG (.pptx 8 slides)</button>
+            <button onclick="appActions.downloadCgncXlsx()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Excel Exécutif (.xlsx)</button>
+            <button onclick="appActions.openExportStudio()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Studio Complet</button>
           </div>
         </div>
         <div class="surface-elevated rounded-2xl p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
             <span class="px-2 py-0.5 rounded-full border tint-success font-semibold">Partenaires Bancaires</span>
-            <span class="font-mono" style="color:var(--subtle-foreground);">AWB · BCP</span>
+            <span class="font-mono" style="color:var(--subtle-foreground);">6 slides .pptx · AWB / BCP</span>
           </div>
-          <h2 class="text-base font-bold">Dossier Banques &amp; Covenants</h2>
-          <p class="leading-relaxed" style="color:var(--muted-foreground);">Synthèse trésorerie 13S, stress tests, lignes autorisées/utilisées, encours LCN et conformité des 4 covenants bancaires.</p>
+          <h2 class="text-base font-bold">Dossier Banques AWB / BCP</h2>
+          <p class="leading-relaxed" style="color:var(--muted-foreground);">Présentation bancaire dédiée : Position cash matinale, Courbe 13S + Stress test combiné, Lignes autorisées/utilisées, Encours LCN &amp; Impayés et Tableau des 4 Covenants.</p>
           <div class="flex flex-wrap gap-2 pt-1">
+            <button onclick="appActions.downloadDossierBanquePptx()" class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.down} Dossier Banques (.pptx)</button>
             <button onclick="appActions.setSubTab('scenariosTab','covenants')" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Voir Covenants</button>
-            <button onclick="appActions.openBanksTab()" class="px-3 h-9 rounded-lg border border-[var(--card-border)] bg-[var(--card)] hover:border-[var(--primary)] font-semibold">Voir Banques &amp; LCN</button>
           </div>
+        </div>
+      </div>
+
+      <div class="surface-elevated rounded-2xl p-5 space-y-3 text-xs">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-[15px] font-bold flex items-center gap-2">
+              <span>Briefing IA Comité Mensuel (Slide 8 du Pack DG)</span>
+              ${ui.briefingSource ? `<span class="px-2 py-0.5 rounded-full border tint-primary font-mono text-[11px]">${escHtml(ui.briefingSource)}</span>` : ''}
+            </h2>
+            <p class="mt-0.5" style="color:var(--muted-foreground);">Générez en 1 clic une note structurée (Faits marquants, Risques cash/DSO, 3 arbitrages recommandés), modifiez-la librement puis injectez-la dans la Slide 8 du Pack DG.</p>
+          </div>
+          <button onclick="appActions.generateMonthlyBriefing()" ${ui.briefingBusy ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-3.5 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">${ICONS.sparkle}<span>${ui.briefingBusy ? 'Génération…' : 'Briefing IA Comité Mensuel'}</span></button>
+        </div>
+        <textarea id="briefingComiteArea" rows="6" oninput="appActions.setBriefingDraft(this.value)" placeholder="Cliquez sur « Briefing IA Comité Mensuel » pour générer la note structurée injectable en Slide 8 du Pack DG…" class="w-full rounded-xl border border-[var(--card-border)] bg-[var(--background)] p-3 text-xs font-mono leading-relaxed focus:outline-none focus:border-[var(--primary)]">${escHtml(ui.briefingDraft)}</textarea>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span style="color:var(--subtle-foreground);">Ce texte est injecté automatiquement dans la Slide 8 lors du téléchargement du Pack DG (.pptx).</span>
+          ${ui.briefingDraft ? `<button onclick="appActions.downloadPackDgWithBriefing()" class="px-3 h-8 rounded-lg border tint-success font-semibold">Télécharger Pack DG avec ce Briefing →</button>` : ''}
         </div>
       </div>`;
   }
@@ -2280,23 +2302,70 @@ function renderErpTab() {
 }
 
 // -------------------- ACCÈS DISCRET : DONNÉES & RÉGLAGES --------------------
+function renderOnboardingTab() {
+  const pil = ui.ws.active_scenario.pilotes;
+  const h13 = ui.ws.active_scenario.h13s;
+  const d = ui.ws.daily;
+  const t26 = ui.ws.model['2026'].totals;
+  const ro = isReadOnly() ? 'disabled' : '';
+  const achatsPct = Number(pil.a61211 || 0) + Number(pil.a61212 || 0) + Number(pil.a61213 || 0) + Number(pil.a61219 || 0);
+  const margeMatPct = Math.max(10, Math.min(90, Math.round((100 - achatsPct) * 10) / 10));
+  const payrollMensuel = Math.round((Number(pil.fteProd || 340) * Number(pil.salProd || 8500)) + (Number(pil.fteAdmin || 72) * Number(pil.salAdmin || 19500)));
+
+  return `
+    <div class="surface-elevated rounded-2xl p-5 space-y-4 text-xs">
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <span class="px-2 py-0.5 rounded-full border tint-primary font-semibold">Assistant Guidé · 2 minutes</span>
+          <h2 class="text-base font-bold mt-1.5">Jour 1 Prise de Poste — Initialisation Rapide par 10 Agrégats Clés</h2>
+          <p class="mt-0.5 leading-relaxed" style="color:var(--muted-foreground);">Calibrez immédiatement le cockpit DAF sur vos chiffres réels sans attendre un import de balance complète. Un <strong>snapshot SQLite de secours</strong> est créé automatiquement avant application.</p>
+        </div>
+      </div>
+
+      <form onsubmit="appActions.submitOnboardingQuickInit(event)" class="space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <label class="block space-y-1"><span class="font-semibold">1. CA Annuel HT (MAD)</span><input ${ro} id="obCa" type="number" required step="1000000" value="${Math.round(t26.ca)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">2. Marge Matières (%)</span><input ${ro} id="obMarge" type="number" required step="0.5" min="10" max="90" value="${margeMatPct}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">3. Masse Salariale / mois (MAD)</span><input ${ro} id="obPayroll" type="number" required step="100000" value="${payrollMensuel}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">4. Solde AWB Matin (MAD)</span><input ${ro} id="obAwb" type="number" required step="100000" value="${Math.round(d.awb_matin)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">5. Solde BCP Matin (MAD)</span><input ${ro} id="obBcp" type="number" required step="100000" value="${Math.round(d.bcp_matin)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">6. Lignes Autorisées (MAD)</span><input ${ro} id="obLignes" type="number" required step="500000" value="${Math.round(h13.ligneBancaire)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">7. DSO Clients (jours)</span><input ${ro} id="obDso" type="number" required step="1" min="10" max="180" value="${Math.round(pil.dso)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">8. DIO Stocks (jours)</span><input ${ro} id="obDio" type="number" required step="1" min="0" max="180" value="${Math.round(pil.dio)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">9. DPO Fournisseurs (jours)</span><input ${ro} id="obDpo" type="number" required step="1" min="10" max="180" value="${Math.round(pil.dpo)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+          <label class="block space-y-1"><span class="font-semibold">10. Dette Fin. Initiale (MAD)</span><input ${ro} id="obDette" type="number" required step="1000000" value="${Math.round(pil.detteInit)}" class="w-full h-9 px-3 rounded-lg border border-[var(--card-border)] bg-[var(--background)] font-mono" /></label>
+        </div>
+        <div class="pt-3 border-t border-[var(--card-border)] flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-2" style="color:var(--muted-foreground);">
+            <span class="w-2 h-2 rounded-full" style="background:var(--success);"></span>
+            <span>Snapshot automatique avant application · Recalcul complet 60 mois + 13S + Covenants</span>
+          </div>
+          ${!isReadOnly() ? `<button type="submit" class="px-4 h-9 rounded-lg font-semibold" style="background:var(--primary);color:var(--primary-foreground);">Initialiser mon Cockpit (Snapshot auto)</button>` : ''}
+        </div>
+      </form>
+    </div>`;
+}
+
 function renderAudit() {
   const snapsCnt = (ui.ws.snapshots || []).length;
   const vaultCnt = (ui.ws.vault_documents || []).length;
   if (ui.auditTab === 'erp') { ui.auditTab = 'import'; ui.importSubTab = 'erp'; }
   if (ui.auditTab === 'mapping') { ui.auditTab = 'import'; ui.importSubTab = 'mapping'; }
   if (ui.auditTab === 'backups') { ui.auditTab = 'controles'; ui.ctrlSubTab = 'backups'; }
-  const validAuditTabs = ['import', 'vault', 'controles', 'trail'];
-  if (!validAuditTabs.includes(ui.auditTab)) ui.auditTab = 'import';
+  const validAuditTabs = ['onboarding', 'import', 'vault', 'controles', 'trail'];
+  if (!validAuditTabs.includes(ui.auditTab)) ui.auditTab = 'onboarding';
 
   const tabs = underlineTabs([
+    ['onboarding', 'Jour 1 Prise de Poste'],
     ['import', 'Imports & Connecteur ERP'],
     ['vault', `Coffre Documentaire${vaultCnt ? ` (${vaultCnt})` : ''}`],
     ['controles', `Contrôles & Sauvegardes (${ui.ws.controls.passed}/${ui.ws.controls.total})`],
     ['trail', 'Journal d\'Audit'],
   ], ui.auditTab, 'auditTab');
   let body = '';
-  if (ui.auditTab === 'import') {
+  if (ui.auditTab === 'onboarding') {
+    body = renderOnboardingTab();
+  } else if (ui.auditTab === 'import') {
     const subSwitch = `<div class="flex flex-wrap gap-1.5 text-xs">
       ${[['import', 'Import Guidé & Kit Test'], ['erp', 'Connecteur ERP (X-ERP-Key)'], ['mapping', `Mapping CGNC (${ui.ws.mappings.length})`]].map(([k, l]) => `<button onclick="appActions.setSubTab('importSubTab','${k}')" class="px-3 h-8 rounded-full border font-semibold ${ui.importSubTab === k ? 'bg-[var(--primary)] text-[var(--primary-foreground)] border-transparent' : 'bg-[var(--card)] border-[var(--card-border)]'}">${l}</button>`).join('')}
     </div>`;
@@ -3899,6 +3968,67 @@ window.appActions = {
       showToast(`Scénario « ${name} » enregistré et activé`);
     } catch (err) {
       showToast(err.message || 'Erreur enregistrement simulation', true);
+    }
+  },
+  async submitOnboardingQuickInit(e) {
+    e.preventDefault();
+    const payload = {
+      ca_annuel: Number(document.getElementById('obCa')?.value || 0),
+      marge_matieres_pct: Number(document.getElementById('obMarge')?.value || 58),
+      masse_salariale_mensuelle: Number(document.getElementById('obPayroll')?.value || 0),
+      awb_matin: Number(document.getElementById('obAwb')?.value || 0),
+      bcp_matin: Number(document.getElementById('obBcp')?.value || 0),
+      lignes_autorisees: Number(document.getElementById('obLignes')?.value || 0),
+      dso: Number(document.getElementById('obDso')?.value || 74),
+      dio: Number(document.getElementById('obDio')?.value || 32),
+      dpo: Number(document.getElementById('obDpo')?.value || 45),
+      dette_init: Number(document.getElementById('obDette')?.value || 0),
+    };
+    const ok = await applyWorkspace(api.quickInitOnboarding(payload, ui.stressId), 'Cockpit initialisé (snapshot de secours créé)');
+    if (ok) {
+      ui.compareData = null;
+      this.navigate('jour');
+    }
+  },
+  setBriefingDraft(val) {
+    ui.briefingDraft = val;
+  },
+  async generateMonthlyBriefing() {
+    if (!isDaf()) {
+      showToast('Le Briefing IA est réservé au profil DAF.', true);
+      return;
+    }
+    ui.briefingBusy = true;
+    renderMain();
+    try {
+      const res = await api.draftConseilSummary(ui.stressId);
+      ui.briefingDraft = res.summary || '';
+      ui.briefingSource = res.source || 'deterministe';
+      showToast(`Briefing Comité Mensuel généré (${ui.briefingSource})`);
+    } catch (err) {
+      showToast(err.message || 'Erreur génération Briefing IA', true);
+    } finally {
+      ui.briefingBusy = false;
+      renderMain();
+    }
+  },
+  async downloadPackDgWithBriefing() {
+    try {
+      await api.downloadBlob('/api/export/conseil.pptx', 'MenaraPrefa_Pack_DG_2026.pptx', {
+        method: 'POST',
+        body: { executive_summary: ui.briefingDraft || '', stress_id: ui.stressId },
+      });
+      showToast('Pack DG (.pptx 8 slides) téléchargé');
+    } catch (err) {
+      showToast(err.message || 'Erreur téléchargement Pack DG', true);
+    }
+  },
+  async downloadDossierBanquePptx() {
+    try {
+      await api.downloadBlob(`/api/export/dossier-banque.pptx?stress_id=${encodeURIComponent(ui.stressId || 'comb')}`, 'MenaraPrefa_Dossier_Banques_AWB_BCP.pptx');
+      showToast('Dossier Banques AWB / BCP (.pptx) téléchargé');
+    } catch (err) {
+      showToast(err.message || 'Erreur téléchargement Dossier Banques', true);
     }
   },
   openAddBtpContractModal() {

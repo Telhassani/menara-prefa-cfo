@@ -77,6 +77,7 @@ from backend.exporters import (
     export_cgnc_csv,
     export_cgnc_xlsx,
     export_conseil_pptx,
+    export_dossier_banque_pptx,
     export_loi6921_csv,
     export_pack_conseil_html,
     export_simpl_tva_csv,
@@ -243,6 +244,19 @@ class ScenarioSimulateSaveReq(BaseModel):
     sim_vol_prix: float = 0.0
     sim_dso_delta: float = 0.0
     sim_dpo_delta: float = 0.0
+
+
+class OnboardingQuickInitReq(BaseModel):
+    ca_annuel: float
+    marge_matieres_pct: float
+    masse_salariale_mensuelle: float
+    awb_matin: float
+    bcp_matin: float
+    lignes_autorisees: float
+    dso: float
+    dio: float
+    dpo: float
+    dette_init: float
 
 
 class DailyPatchReq(BaseModel):
@@ -616,7 +630,7 @@ def _build_workspace_payload(conn, user: dict[str, Any], stress_id: str = "ref")
 # ---------------------------------------------------------------------------
 @app.get("/api/health")
 def health() -> dict[str, Any]:
-    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.3.0"}
+    return {"status": "ok", "entity": "Menara Préfa Global", "version": "3.4.0"}
 
 
 @app.post("/api/auth/login")
@@ -1029,6 +1043,75 @@ def save_simulation_scenario(
         log_audit(conn, user, "SAVE_SIMULATION_SCENARIO", "SCENARIO", {"slug": slug, "name": name})
         ws = _build_workspace_payload(conn, user, stress_id=stress_id)
         ws["created_slug"] = slug
+        return ws
+
+
+@app.post("/api/onboarding/quick-init")
+def onboarding_quick_init(
+    req: OnboardingQuickInitReq,
+    stress_id: str = Query(default="ref"),
+    user: dict[str, Any] = Depends(require_write),
+) -> dict[str, Any]:
+    if req.ca_annuel <= 0:
+        raise HTTPException(status_code=400, detail="Le CA annuel doit être positif.")
+    if not (5.0 <= req.marge_matieres_pct <= 95.0):
+        raise HTTPException(status_code=400, detail="La marge matières (%) doit être comprise entre 5 % et 95 %.")
+    if req.masse_salariale_mensuelle <= 0:
+        raise HTTPException(status_code=400, detail="La masse salariale mensuelle doit être positive.")
+
+    snap = create_db_snapshot("Pré-init Jour 1", "Auto avant Jour 1 Prise de Poste", user["full_name"])
+
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE daily_cash SET awb_matin = ?, bcp_matin = ?, updated_at = ?, updated_by = ? WHERE id = 1",
+            (float(req.awb_matin), float(req.bcp_matin), now_iso(), user["full_name"]),
+        )
+
+        sc = _deserialize_scenario(_get_active_scenario_row(conn))
+        pil = deepcopy(sc["pilotes"])
+        h13s = deepcopy(sc["h13s"])
+        budget = deepcopy(sc["budget_2026"])
+
+        base_ca_2025 = 651_200_000.0
+        growth_pct = ((float(req.ca_annuel) / base_ca_2025) - 1.0) * 100.0
+        pil["growth"] = round(max(-40.0, min(80.0, growth_pct)), 2)
+
+        target_achats_pct = max(5.0, min(90.0, 100.0 - float(req.marge_matieres_pct)))
+        cur_achats_pct = sum(float(pil.get(k, 0.0)) for k in ("a61211", "a61212", "a61213", "a61219")) or 42.0
+        achats_ratio = target_achats_pct / cur_achats_pct
+        for k in ("a61211", "a61212", "a61213", "a61219"):
+            pil[k] = round(float(pil.get(k, 0.0)) * achats_ratio, 3)
+
+        cur_payroll = (
+            float(pil.get("fteProd", 340.0)) * float(pil.get("salProd", 8500.0))
+            + float(pil.get("fteAdmin", 72.0)) * float(pil.get("salAdmin", 19500.0))
+        )
+        if cur_payroll > 0:
+            pay_ratio = float(req.masse_salariale_mensuelle) / cur_payroll
+            pil["salProd"] = round(max(3000.0, float(pil.get("salProd", 8500.0)) * pay_ratio), 2)
+            pil["salAdmin"] = round(max(5000.0, float(pil.get("salAdmin", 19500.0)) * pay_ratio), 2)
+
+        pil["dso"] = round(max(10.0, min(180.0, float(req.dso))), 1)
+        pil["dio"] = round(max(0.0, min(180.0, float(req.dio))), 1)
+        pil["dpo"] = round(max(10.0, min(180.0, float(req.dpo))), 1)
+        pil["detteInit"] = round(max(0.0, float(req.dette_init)), 2)
+
+        h13s["ligneBancaire"] = round(max(0.0, float(req.lignes_autorisees)), 2)
+        budget["ca"] = round(float(req.ca_annuel), 2)
+
+        conn.execute(
+            "UPDATE scenarios SET pilotes_json=?, h13s_json=?, budget_2026_json=?, updated_at=?, updated_by=? WHERE id=?",
+            (json.dumps(pil), json.dumps(h13s), json.dumps(budget), now_iso(), user["full_name"], sc["id"]),
+        )
+        log_audit(
+            conn,
+            user,
+            "ONBOARDING_QUICK_INIT",
+            "ONBOARDING",
+            {"ca_annuel": req.ca_annuel, "marge_matieres_pct": req.marge_matieres_pct, "snapshot_id": snap["id"]},
+        )
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        ws["snapshot"] = snap
         return ws
 
 
@@ -2203,9 +2286,9 @@ def draft_conseil_summary_api(
         gemini_key, _ = resolve_gemini_api_key(conn) if cs["provider"] == "gemini" else ("", "")
 
     prompt = (
-        "Rédige en français une synthèse exécutive DAF concise pour la Slide 8 du Conseil d'Administration "
-        "de Menara Préfa Global : exactement 4 puces courtes commençant par '• ', chiffrées en MDH, "
-        "couvrant (1) CA/EBE/RN 2026P, (2) Trésorerie 13S, (3) Risques Loi 69-21 & IS 100 MDH, (4) Décision recommandée."
+        "Rédige en français un Briefing IA Comité Mensuel structuré pour la Slide 8 du Pack DG Menara Préfa Global : "
+        "exactement 5 puces commençant par '• ', chiffrées en MDH, couvrant : "
+        "(1) Faits marquants (CA/EBE/RN), (2) Risques cash/DSO/Loi 69-21/LCN, et (3-5) 3 arbitrages recommandés."
     )
     source = "deterministe"
     summary = build_default_executive_summary(ws)
@@ -2243,6 +2326,22 @@ def draft_conseil_summary_api(
     except Exception:
         pass
     return {"summary": summary, "source": source}
+
+
+@app.get("/api/export/dossier-banque.pptx")
+def download_dossier_banque_pptx(
+    stress_id: str = Query(default="comb"),
+    user: dict[str, Any] = Depends(get_current_user),
+) -> Response:
+    with get_conn() as conn:
+        ws = _build_workspace_payload(conn, user, stress_id=stress_id)
+        data = export_dossier_banque_pptx(ws)
+        log_audit(conn, user, "EXPORT_DOSSIER_BANQUE_PPTX", "EXPORT", {"scenario": ws["active_scenario"]["name"], "slides": 6, "bytes": len(data)})
+    return Response(
+        content=data,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        headers={"Content-Disposition": 'attachment; filename="MenaraPrefa_Dossier_Banques_AWB_BCP.pptx"'},
+    )
 
 
 # ---------------------------------------------------------------------------

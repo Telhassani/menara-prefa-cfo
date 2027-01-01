@@ -2,6 +2,19 @@
 
 Toutes les modifications notables du projet sont documentées ici, par ordre chronologique décroissant (format inspiré de *Keep a Changelog*).
 
+## [3.4.0] — 2026-12-31 (PR #13 — Phase 3 Jour 1 & Packs Direction/Banques)
+### Ajouté
+- **Assistant Guidé « Jour 1 Prise de Poste » (`POST /api/onboarding/quick-init`)** (`backend/main.py`, `frontend/api.js`, `frontend/app.js`) :
+  - Initialise le cockpit en 2 minutes à partir de **10 agrégats clés** (CA annuel, marge matières %, masse salariale mensuelle, soldes AWB & BCP, lignes autorisées, DSO/DIO/DPO, dette financière initiale), avec **snapshot SQLite automatique** avant application et recalcul complet du modèle 60 mois + 13S.
+  - Accessible directement dans `Données & Réglages → Jour 1 Prise de Poste`.
+- **Packs Direction & Banques (`GET /api/export/dossier-banque.pptx`)** (`backend/exporters.py`, `backend/main.py`, `frontend/app.js`) :
+  - **Pack DG / Menara Holding** (`.pptx` 8 slides + `.xlsx` exécutif 7 onglets).
+  - **Dossier Banques AWB / BCP** (`.pptx` 6 slides : Position Cash, Courbe 13S + Stress Test, Lignes autorisées/utilisées, Portefeuille LCN & Impayés, Tableau 4 Covenants).
+- **Briefing IA Comité Mensuel 1-clic** (`Scénarios & Conseil → Packs Direction & Banques`) :
+  - Génère une note structurée (Faits marquants, Risques cash/DSO, 3 arbitrages recommandés) éditable et injectable directement dans la Slide 8 du Pack DG `.pptx`.
+- **Tests unitaires** : ajout de `test_phase3_onboarding_quick_init_dossier_banque_pptx_and_briefing_slide8` (`27/27`).
+- **Cache-busting frontend** : passage à `?v=21` et `/api/health` → `3.4.0`.
+
 ## [3.3.0] — 2026-12-31 (PR #12 — Phase 2 Scénarios & Covenants)
 ### Ajouté
 - **Comparateur Multi-Scénarios côte à côte (`GET /api/scenarios/compare` & `POST /api/scenarios/preset`)** (`backend/main.py`, `frontend/api.js`, `frontend/app.js`) :

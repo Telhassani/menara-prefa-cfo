@@ -1529,6 +1529,71 @@ class TestMenaraPrefaMVP(unittest.TestCase):
         self.assertEqual(ws_sim["active_scenario"]["name"], "Stress Ciment +8% & DSO +10j")
         self.assertGreater(ws_sim["active_scenario"]["pilotes"]["dso"], 80.0)
 
+    def test_phase3_onboarding_quick_init_dossier_banque_pptx_and_briefing_slide8(self):
+        """PR #13 (Phase 3) : POST /api/onboarding/quick-init, Dossier Banques .pptx & Briefing Slide 8."""
+        import io
+        from pptx import Presentation
+        from backend.main import (
+            ConseilPptxReq,
+            OnboardingQuickInitReq,
+            download_conseil_pptx_post,
+            download_dossier_banque_pptx,
+            draft_conseil_summary_api,
+            onboarding_quick_init,
+        )
+
+        # 1) Onboarding Jour 1 Prise de Poste (10 agrégats + auto-snapshot)
+        ws_ob = onboarding_quick_init(
+            OnboardingQuickInitReq(
+                ca_annuel=740_000_000.0,
+                marge_matieres_pct=60.0,
+                masse_salariale_mensuelle=4_800_000.0,
+                awb_matin=38_000_000.0,
+                bcp_matin=26_000_000.0,
+                lignes_autorisees=55_000_000.0,
+                dso=68.0,
+                dio=30.0,
+                dpo=48.0,
+                dette_init=90_000_000.0,
+            ),
+            user=self.daf,
+        )
+        self.assertIn("snapshot", ws_ob)
+        self.assertAlmostEqual(ws_ob["daily"]["awb_matin"], 38_000_000.0, places=1)
+        self.assertAlmostEqual(ws_ob["daily"]["bcp_matin"], 26_000_000.0, places=1)
+        self.assertAlmostEqual(ws_ob["active_scenario"]["pilotes"]["dso"], 68.0, places=1)
+        self.assertAlmostEqual(ws_ob["active_scenario"]["h13s"]["ligneBancaire"], 55_000_000.0, places=1)
+
+        # 2) Dossier Banques AWB / BCP (.pptx 6 slides)
+        resp_bq = download_dossier_banque_pptx(stress_id="comb", user=self.daf)
+        self.assertEqual(resp_bq.status_code, 200)
+        prs_bq = Presentation(io.BytesIO(resp_bq.body))
+        self.assertEqual(len(prs_bq.slides), 6)
+        full_bq_text = "\n".join(
+            sh.text for sl in prs_bq.slides for sh in sl.shapes if getattr(sh, "has_text_frame", False)
+        )
+        self.assertIn("AWB", full_bq_text)
+        self.assertIn("Covenants", full_bq_text)
+        self.assertIn("LCN", full_bq_text)
+
+        # 3) Briefing IA Comité Mensuel injectable en Slide 8 du Pack DG
+        draft = draft_conseil_summary_api(stress_id="ref", user=self.daf)
+        self.assertIn("Faits marquants", draft["summary"])
+        self.assertIn("Risques cash", draft["summary"])
+        self.assertIn("Arbitrage", draft["summary"])
+
+        resp_dg = download_conseil_pptx_post(
+            ConseilPptxReq(executive_summary=draft["summary"], stress_id="ref"),
+            user=self.daf,
+        )
+        self.assertEqual(resp_dg.status_code, 200)
+        prs_dg = Presentation(io.BytesIO(resp_dg.body))
+        self.assertEqual(len(prs_dg.slides), 8)
+        s8_text = "\n".join(
+            sh.text for sh in prs_dg.slides[7].shapes if getattr(sh, "has_text_frame", False)
+        )
+        self.assertIn("Faits marquants", s8_text)
+
 
 if __name__ == "__main__":
     unittest.main()
